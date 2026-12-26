@@ -10,7 +10,7 @@ services:
     volumes: ["./data:/data"]
     # Signing in with a blog account. Without these three the feature is off and nothing else changes.
     environment:
-      PUBLIC_URL: https://repre.asatorina.top
+      PUBLIC_URL: https://tsl.asatorina.top
       BLOG_URLS: https://asatorina.top,https://cn.asatorina.top # the first one is the default
       HALO_URL: http://1Panel-halo-vU7R:8090 # Halo's container on 1Panel's network; the host's 127.0.0.1 is out of reach from here
     networks: [default, blog]
