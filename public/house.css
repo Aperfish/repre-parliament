@@ -132,6 +132,12 @@ h1 { font: 700 32px/1.15 'Douyin Sans', var(--display); color: #d3e2dd; }
 /* The thin inner line starts at the round button and runs behind the band. */
 .portrait { position: relative; flex: none; display: grid; place-items: center; margin: 11px 11px 0; padding: 16px 0 14px; border: solid #9aa9a5; border-width: 1px 1px 0; }
 .portrait .face { width: 96px; height: 96px; }
+/* Someone who wrote a bio wants it read: the picture makes room. */
+.wordy .portrait.portrait { padding: 15px 0 8px; }
+.wordy .portrait .face.face { width: 48px; height: 48px; }
+.wordy .band { padding: 3px 8px 2px; }
+.wordy .details { padding-top: 7px; }
+.wordy .bio { margin-top: 5px; line-height: 1.45; }
 .blank { filter: grayscale(1) sepia(.18) brightness(1.18); height: auto; }
 .clear { position: absolute; top: -14px; left: 50%; translate: -50% 0; width: 28px; height: 28px; padding: 0; border: 0; background: var(--ground); cursor: pointer; }
 .clear::before {

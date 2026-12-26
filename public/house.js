@@ -60,7 +60,7 @@ function showDossier() {
   }
   const { member, faction } = seat;
   const former = formerNames(member);
-  const slip = el('.slip', { vars: tint(faction) },
+  const slip = el(member.bio ? '.slip.wordy' : '.slip', { vars: tint(faction) },
     el('.portrait', {},
       el('button.clear', { type: 'button', 'aria-label': '取消选择', title: '取消选择', onclick: () => select(null) }),
       face(member, 96)),
