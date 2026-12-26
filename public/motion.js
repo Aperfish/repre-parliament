@@ -60,7 +60,9 @@ new ResizeObserver(() => {
 const crossing = new Set();
 const middle = new IntersectionObserver((entries) => {
   for (const { isIntersecting, target } of entries) crossing[isIntersecting ? 'add' : 'delete'](target);
-  here = [...links.keys()].filter((s) => crossing.has(s)).at(-1) ?? here;
+  const sections = [...links.keys()];
+  // With none in the middle and one just gone above it, only the foot of the page is left: that belongs to the last.
+  if (crossing.size) here = sections.findLast((s) => crossing.has(s)); else if (entries.some((e) => e.boundingClientRect.bottom <= innerHeight / 2)) here = sections.at(-1);
   for (const [section, a] of links) if (section === here) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
   place();
 }, { rootMargin: '-50% 0px -50% 0px' });

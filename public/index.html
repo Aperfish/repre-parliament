@@ -33,6 +33,7 @@
 <script type="module" src="/news.js"></script>
 <script type="module" src="/town.js"></script>
 <script type="module" src="/account.js"></script>
+<script type="module" src="/foot.js"></script>
 </head>
 <body>
 <div class="curtain" aria-hidden="true"><i></i><i></i><img src="/img/millennium-mark-outline.svg" alt="" width="148" height="100"></div>
@@ -120,12 +121,18 @@
 <footer class="foot">
   <img src="/img/millennium-word-cyan.svg" alt="千年科学学园" width="196" height="38" loading="lazy">
   <nav aria-label="站外链接">
-    <a id="foot-home" hidden>博客</a>
+    <a id="foot-home" hidden>囚鱼个人博客</a>
     <a href="https://zenoxs.cn/" target="_blank" rel="noopener">服务器官网</a>
     <a href="https://zenoxs.cn/community" target="_blank" rel="noopener">官网社区</a>
     <a href="https://zenoxs.cn/updates" target="_blank" rel="noopener">服务器更新日志</a>
   </nav>
   <p>小镇资料、镇民动态和更新日志来自服务器官网。</p>
+  <div class="legal">
+    <p><b aria-hidden="true">©</b><span id="year">2026</span><a id="foot-owner">鱼露岛</a><span>版权所有</span></p>
+    <button type="button" popovertarget="policy" data-policy="privacy">隐私协议</button>
+    <button type="button" popovertarget="policy" data-policy="terms">服务条款</button>
+    <a class="icp" href="https://icp.gov.moe/?keyword=20260517" target="_blank" rel="noopener"><img src="/img/moe-icp.webp" alt="" width="22" height="22" loading="lazy">萌ICP备20260517号</a>
+  </div>
 </footer>
 
 <div class="tip" id="tip" aria-hidden="true" hidden></div>
@@ -137,6 +144,10 @@
   <p>点下面的派系，只看这个派系的成员。</p>
   <p class="by-mouse">左右方向键换席位，Esc 取消当前的选择。</p>
   <button type="button" class="btn primary" popovertarget="guide" popovertargetaction="hide">知道了</button>
+</div>
+<div class="guide policy" id="policy" popover aria-labelledby="policy-title">
+  <div class="scroll" id="policy-text" tabindex="0"></div>
+  <button type="button" class="btn primary" popovertarget="policy" popovertargetaction="hide">关闭</button>
 </div>
 <noscript><p class="empty">这个页面需要启用 JavaScript 才能显示议席。</p></noscript>
 </body>

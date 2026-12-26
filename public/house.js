@@ -31,7 +31,7 @@ document.documentElement.style.setProperty('--late', `${late}ms`);
 $('title').setAttribute('aria-label', settings.title);
 $('title').append(...[...settings.title].map((char, i) => el('span', { 'aria-hidden': 'true', vars: { i } }, el('i', { text: char }))));
 $('subtitle').textContent = settings.subtitle;
-if (settings.homeUrl) { $('home').href = settings.homeUrl; $('foot-home').href = settings.homeUrl; $('foot-home').hidden = false; }
+if (settings.homeUrl) { for (const id of ['home', 'foot-home', 'foot-owner']) $(id).href = settings.homeUrl; $('foot-home').hidden = false; }
 $('empty').hidden = total > 0;
 
 /* ---- Highlighting ---- */

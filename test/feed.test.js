@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createApp } from '../server/app.js';
-import { createFeed, parseCommunity, parseTown, parseUpdates, readCommunity } from '../server/feed.js';
+import { createFeed, parseCommunity, parsePolicies, parseTown, parseUpdates, readCommunity } from '../server/feed.js';
 import { openStore } from '../server/store.js';
 
 const TOWNS = JSON.stringify({ success: true, data: { towns: [
@@ -14,6 +14,7 @@ const TOWNS = JSON.stringify({ success: true, data: { towns: [
 ] } });
 const entry = (kind, at, text) => `<li class="a"><div class="b"><span class="c">${kind}</span><time dateTime="${at}" class="d">${at.slice(11)}</time></div>\n<div class="e">\n<p class="f">${text}</p>\n</div></li>`;
 const UPDATES = `<div data-updates-panel="live"><ol>${entry('优化', '2026-12-25T19:42', '甲 <a href="/x">乙</a>&amp;<!-- -->丙')}${entry('新增', '2026-12-26T03:07', '二期')}${entry('修复', '2026-12-25T20:02', '晚一点')}</ol></div><div data-updates-panel="planned">${entry('计划', '2027-01-01T00:00', '还没做')}</div>`;
+const BLOG = `<div id="privacyContent"\n  style="display:none;">隐私协议\n1. 收集 &amp; 使用\n\n联系：<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="42232200212c">[email&#160;protected]</a></div><div id="termsContent">服务条款<script>x</script></div>`;
 const AT = (minute) => new Date(Date.UTC(2026, 11, 26, 0, minute)).toISOString();
 const APERFISH = 'e663f031-af0c-4572-912f-77a5432aac02';
 const post = (id, minute, { uuid = APERFISH, name = 'Aperfish', ...rest } = {}) => ({ id: String(id), kind: 'moment', visibility: 'public', status: 'published', title: null, content: `第${id}条`, publishedAt: AT(minute), bumpedAt: AT(minute), author: { mcUuid: uuid, mcName: name, nickname: '昵称' }, media: [], likeCount: 1, commentCount: 0, ...rest });
@@ -40,6 +41,11 @@ test('the update log becomes days with plain text, without what is only planned'
     { day: '2026-12-25', items: [{ kind: '修复', time: '20:02', text: '晚一点' }, { kind: '优化', time: '19:42', text: '甲 乙&丙' }], total: 2 },
   ]);
   assert.throws(() => parseUpdates('<html>维护中</html>'));
+});
+
+test('the policies of the blog become lines, with addresses still scrambled', () => {
+  assert.deepEqual(parsePolicies(BLOG), { privacy: ['隐私协议', '1. 收集 & 使用', '联系：{mail:42232200212c}'], terms: ['服务条款x'] });
+  assert.throws(() => parsePolicies('<html>维护中</html>'));
 });
 
 test('community posts keep words and pictures of the official site, and nothing that is not public', () => {
@@ -76,21 +82,22 @@ test('old data stays up while a source is down, and a failure is not retried at 
   const dir = mkdtempSync(join(tmpdir(), 'repre-feed-'));
   const store = openStore(dir);
   let clock = 1_000_000_000_000; let down = false; const asked = [];
-  const fetch = async (url) => { asked.push(url); if (down) throw new Error('down'); return new Response(url.includes('recruitment') ? TOWNS : url.includes('community') ? community([post(8, 961), post(9, 5, { uuid: null, name: 'nobody' })], 30)(url) : UPDATES); };
+  const fetch = async (url) => { asked.push(url); if (down) throw new Error('down'); return new Response(url.includes('asatorina') ? BLOG : url.includes('recruitment') ? TOWNS : url.includes('community') ? community([post(8, 961), post(9, 5, { uuid: null, name: 'nobody' })], 30)(url) : UPDATES); };
   const read = createFeed({ store, fetch, now: () => clock, wait: 200 });
   const aperfish = store.state().factions.flatMap((f) => f.members).find((m) => m.name === 'Aperfish');
   const { error } = console; console.error = () => {};
   try {
     const first = await read();
-    assert.deepEqual([first.town.name, first.updates.length, asked.length], ['千年科技', 2, 3]);
+    assert.deepEqual([first.town.name, first.updates.length, asked.length], ['千年科技', 2, 4]);
+    assert.equal(first.policies.terms[0], '服务条款x');
     assert.deepEqual(first.community, [{ id: '8', at: AT(961), day: '2026-12-27', name: 'Aperfish', member: aperfish.id, title: null, text: '第8条', photos: [], count: 0, likes: 1, comments: 0, link: 'https://zenoxs.cn/community/8' }], 'dated as in China, without the UUID');
     await read();
-    assert.equal(asked.length, 3, 'fresh data is not fetched again');
+    assert.equal(asked.length, 4, 'fresh data is not fetched again');
     down = true; clock += 2 * 3_600_000;
     assert.deepEqual(await read(), first);
     await new Promise((r) => { setTimeout(r, 20); });
     await read();
-    assert.equal(asked.length, 6, 'each source was tried once more, not twice');
+    assert.equal(asked.length, 7, 'each source that is due was tried once more, not twice');
     down = false; clock += 10 * 60_000;
     store.updateSettings({ town: '别的镇' });
     assert.equal((await read()).town.name, '别的镇', 'another town is fetched before it is shown');
@@ -136,7 +143,7 @@ test('notices are written in the console, shown on the page and kept in exports'
     const pictures = async (path) => (await fetch(base + path)).headers.get('content-security-policy').match(/img-src [^;]*/)[0].includes('https://zenoxs.cn');
     assert.deepEqual([await pictures('/'), await pictures('/console')], [true, false], "pictures from the official site are for the public page only");
     const feed = await fetch(`${base}/api/feed`);
-    assert.deepEqual([feed.status, await feed.json()], [200, { town: null, updates: null, community: null }]);
+    assert.deepEqual([feed.status, await feed.json()], [200, { town: null, updates: null, community: null, policies: null }]);
   } finally {
     console.error = error;
     app.server.closeAllConnections();

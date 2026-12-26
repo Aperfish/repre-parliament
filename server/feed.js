@@ -1,6 +1,6 @@
-// What the page shows below the chamber besides the console's own notices, all from the official site: its page about
-// the town, its update log, and what the members post in its community. Each is fetched by the server, kept in the
-// database, and shown as it last was while the other side is slow or down.
+// What the page shows from other sites. From the official one: its page about the town, its update log, and what the
+// members post in its community. From the blog: its privacy policy and terms, for the foot of the page. Each is fetched
+// by the server, kept in the database, and shown as it last was while the other side is slow or down.
 const OFFICIAL = 'https://zenoxs.cn';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -85,6 +85,17 @@ export function parseCommunity(body) {
   return { posts, next: typeof data.nextCursor === 'string' && data.posts.length ? data.nextCursor : null };
 }
 
+const POLICIES = { privacy: 'privacyContent', terms: 'termsContent' }; // their places in the blog's theme
+/** The blog's two policies as lines. Addresses that Cloudflare scrambled stay so, as {mail:...}, until a browser shows them. */
+export function parsePolicies(html) {
+  return Object.fromEntries(Object.entries(POLICIES).map(([key, id]) => {
+    const body = html.match(new RegExp(`<div id="${id}"[^>]*>([\\s\\S]*?)</div>`))?.[1] ?? '';
+    const lines = body.replace(/<a[^>]*data-cfemail="([\da-f]{4,200})"[^>]*>[\s\S]*?<\/a>/gi, '{mail:$1}').split('\n').map((line) => clip(plain(line), 800)).filter(Boolean);
+    if (!lines.length) throw new Error(`no ${key} text`);
+    return [key, lines.slice(0, 120)];
+  }));
+}
+
 // Members are known by UUID, so posts follow them through a new name; only those without one go by name.
 const keyOf = (member) => member.uuid ?? member.name.toLowerCase();
 const authorOf = (post, byKey) => byKey.get(post.uuid) ?? byKey.get(post.name?.toLowerCase());
@@ -123,6 +134,7 @@ function showCommunity({ posts }, members) {
 
 export function createFeed({ store, fetch = globalThis.fetch, now = Date.now, wait = WAIT, pause }) {
   const town = () => store.state().settings.town;
+  const blog = () => store.state().settings.homeUrl;
   const members = () => store.state().factions.flatMap((f) => f.members);
   const get = async (url) => {
     const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15_000) });
@@ -135,6 +147,7 @@ export function createFeed({ store, fetch = globalThis.fetch, now = Date.now, wa
     town: { on: town, about: town, every: 30 * MINUTE, load: async () => parseTown(await get(`${OFFICIAL}/api/towns/recruitment`), town()) },
     updates: { every: 60 * MINUTE, load: async () => parseUpdates(await get(`${OFFICIAL}/updates`)) },
     community: { every: 15 * MINUTE, load: (known) => readCommunity({ get, members: members(), known, now: now(), pause }), show: (data) => showCommunity(data, members()) },
+    policies: { on: blog, about: blog, every: 12 * 60 * MINUTE, load: async () => parsePolicies(await get(blog())) },
   };
   const pending = new Map();
   const failedAt = new Map();

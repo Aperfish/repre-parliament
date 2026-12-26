@@ -266,6 +266,14 @@ h1 i { display: block; font-style: normal; animation: rise .8s calc(var(--late) 
 .guide h2 { font-size: 22px; }
 .guide p { margin-top: 12px; }
 .guide .btn { margin-top: 22px; }
+.policy { width: min(680px, calc(100vw - 24px)); max-width: none; max-height: min(80svh, 760px); padding: 0; }
+.policy:popover-open { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.policy .scroll { padding: 26px 28px 20px; border-bottom: 1px solid var(--rule); line-height: 1.75; }
+.policy .scroll:focus-visible { outline-offset: -4px; }
+.policy h3 { margin-top: 24px; font-size: 16px; }
+.policy p { margin-top: 8px; }
+.policy a { color: var(--signal); }
+.policy .btn { justify-self: start; margin: 16px 28px 24px; }
 .by-touch { display: none; }
 @media (hover: none) { .by-mouse { display: none; } .by-touch { display: block; } }
 
