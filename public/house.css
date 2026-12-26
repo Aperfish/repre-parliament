@@ -76,10 +76,11 @@ a, button, summary { touch-action: manipulation; -webkit-tap-highlight-color: tr
 main { overflow-x: clip; }
 .chamber { position: relative; }
 .hall { position: relative; display: grid; background: var(--ink); }
-.floor { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.floor { position: relative; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .arena, .strip { grid-column: 1 / -1; }
 .arena { position: relative; min-width: 0; --w: 100cqw; }
-.caption { pointer-events: none; }
+.field { position: absolute; grid-area: 1 / 1 / 2 / -1; width: 100%; height: 100%; pointer-events: none; } /* lines in the black around the half circle, see field.js */
+.caption { justify-self: start; pointer-events: none; }
 h1 { display: flex; font: 700 clamp(38px, 4.2vw, 64px)/1.1 var(--title); color: var(--paper); }
 h1 span { display: block; overflow: hidden; }
 h1 i { display: block; font-style: normal; animation: rise .8s calc(var(--late) + var(--i) * 70ms) var(--ease) both; }
