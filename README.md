@@ -22,6 +22,24 @@
 - 没有 UUID 的成员无法跟踪：在编辑框里点“在 NameMC 核对”，找到账号后填 UUID，再点“按 UUID 查现在的 ID”，保存时旧名自动记为曾用名。
 - 不从 NameMC 抓数据：它用人机验证拦程序，也没有公开接口。它的当前 ID 本来就来自 Mojang。
 
+## 账号与认领
+
+访客用博客（Halo）账号登录，填自己的游戏 ID 认领成员，管理员在 `/console` 批准后生效，之后可以自己改简介。
+
+登录过程：`/auth/login` 把随机数存进浏览器 cookie，只把它的哈希带去博客域名下的 `/repre-connect`。那个地址由博客的 nginx 转给本程序（`deploy/repre-connect.conf`），程序拿 Halo 的 `SESSION` 向 `HALO_URL` 问一次当前用户，发一个 60 秒内用一次的授权码，跳回 `/auth/callback` 换成本站会话。Halo 的 cookie 不保存、不记日志。
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `PUBLIC_URL` | 本站地址，登录后只会跳回这里 |
+| `BLOG_URLS` | 博客地址，逗号分隔，第一个是默认；只会跳到这些地址 |
+| `HALO_URL` | 从容器里访问 Halo 的地址 |
+
+三个都设置才启用。去掉任意一个再 `docker compose up -d`，登录入口就消失，已有数据不受影响。
+
+- 数据库里存：博客用户名、显示名、头像路径、博客注册时间（用来识别同名重新注册的账号）。不存邮箱和手机。
+- 认领跟着 UUID 走；没有 UUID 的成员，认领跟着成员本身。成员被删除后认领会保留，席位恢复就自动接上。
+- 公开数据只有 `claimed: true`。认领关系只在 `parliament.db` 里，管理台导出的 JSON 和 `backups/` 都不含它，换机器时要连数据库一起搬。
+
 ## 常用命令
 
 设置或重置管理密码：
@@ -37,5 +55,10 @@
     node server/set-password.js
     node server/index.js
     node --test
+
+本地试登录（假博客，任何用户名都能登录）：
+
+    node dev/fake-blog.js 8104 http://localhost:8103
+    PORT=8103 PUBLIC_URL=http://localhost:8103 HALO_URL=http://localhost:8104 BLOG_URLS=http://localhost:8104 node server/index.js
 
 `server/seed.json` 只在数据库为空时写入，之后的增删都在管理台里做。

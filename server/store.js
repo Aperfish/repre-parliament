@@ -27,6 +27,7 @@ const playerName = (value) => {
   if (!/^[^\s/\\?#%&<>"'`]{1,32}$/.test(s)) fail(`“${s.slice(0, 40)}”不是有效的玩家 ID`);
   return s;
 };
+export { playerName, text };
 const uuidOf = (value) => {
   const s = String(value ?? '').replace(/-/g, '').trim().toLowerCase();
   if (s && !/^[0-9a-f]{32}$/.test(s)) fail('UUID 应为 32 位十六进制');
@@ -83,6 +84,7 @@ export function openStore(dir) {
   const setMeta = (key, value) => sql('INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
 
   const transaction = (work) => {
+    if (db.isTransaction) return work(); // part of a larger change
     db.exec('BEGIN IMMEDIATE');
     try {
       const result = work();
@@ -161,6 +163,7 @@ export function openStore(dir) {
   }
 
   return {
+    db, sql, transaction, change, // for claims.js, which keeps its own tables in the same file
     close: () => db.close(),
     state,
     updatedAt: () => getMeta('updatedAt'),
@@ -255,7 +258,8 @@ export function openStore(dir) {
       const factionId = requireFaction(m.factionId).id;
       const name = playerName(m.name);
       if (nameTaken(name)) fail(`“${name}”已经在席`);
-      const id = randomUUID();
+      // The old id comes back too: a claim on a member without a UUID hangs on it.
+      const id = /^[\w-]{1,40}$/.test(m.id ?? '') && !sql('SELECT 1 FROM members WHERE id = ?').get(m.id) ? m.id : randomUUID();
       const ids = memberIds(factionId);
       sql('INSERT INTO members VALUES (?, ?, ?, ?, ?, ?, 0)').run(id, factionId, name, uuidOf(m.uuid), text(m.title, '职务', 40), text(m.bio, '简介', 600));
       ids.splice(Math.min(integer(m.index, 0, 100000, '席次'), ids.length), 0, id);

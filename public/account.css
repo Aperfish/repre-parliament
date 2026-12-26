@@ -1,0 +1,53 @@
+.account-face { display: grid; place-items: center; width: var(--size); height: var(--size); object-fit: cover; background: var(--line-dim); color: var(--white); font: 400 calc(var(--size) * .5)/1 var(--display); }
+.account-button { display: flex; align-items: center; gap: 8px; max-width: 220px; }
+.account-button > span:not(.account-face) { overflow: hidden; text-overflow: ellipsis; }
+.account-button .account-face { flex: none; margin-left: -8px; }
+.account-button small { font-size: 13px; color: var(--key); }
+
+.account-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); background: var(--ground); color: var(--text); overflow-wrap: anywhere; }
+.account-dialog::backdrop { background: rgb(2 6 9 / .78); }
+.account-dialog header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 20px; border-bottom: 1px solid var(--line-dim); background: var(--raised); }
+.account-dialog h2 { font: 700 19px/1.3 'Douyin Sans', var(--display); color: var(--line); }
+.account-close { width: 36px; height: 36px; padding: 0; border: 1px solid var(--bad); background: none; color: var(--bad); font: 400 24px/1 var(--display); cursor: pointer; }
+.account-close:hover { background: var(--bad); color: var(--ground); }
+.account-body, .account-dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.account-body { padding: 18px 20px 22px; }
+
+.account-dialog .btn { display: grid; place-items: center; min-height: 40px; text-decoration: none; }
+.account-dialog .btn.primary { background: var(--line); border-color: var(--line); color: var(--ground); }
+.account-dialog .btn.primary:hover:not(:disabled) { background: var(--white); border-color: var(--white); }
+.account-dialog .btn.danger { border-color: var(--bad); background: none; color: var(--bad); }
+.account-dialog .btn.danger:hover:not(:disabled) { background: var(--bad); color: var(--ground); }
+
+.account-user { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line-dim); }
+.account-user strong { display: block; font-weight: 600; color: var(--white); line-height: 1.3; }
+.account-user small { font-size: 13px; }
+
+.account-dialog label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 14px; }
+.account-dialog .label { display: flex; justify-content: space-between; }
+.account-dialog input, .account-dialog textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--teal); border-radius: 0; background: var(--raised); color: var(--white); font: 400 16px/1.45 var(--body); }
+.account-dialog textarea { resize: vertical; }
+.account-dialog :is(input, textarea):focus { outline: 1px solid var(--line); outline-offset: 0; border-color: var(--line); }
+.account-dialog textarea::placeholder { color: #55a5a1; opacity: 1; }
+.account-dialog .hint { min-height: 3.1em; margin-top: -6px; font-size: 14px; }
+.account-dialog :is(.error, .hint.bad) { color: var(--bad); }
+.account-dialog .note { font-size: 13px; }
+.account-dialog .saved { color: var(--good); font-size: 14px; }
+.account-dialog .saved:empty { display: none; }
+.account-notice { padding: 10px 12px; border: 1px solid var(--key); color: var(--key); }
+.account-links { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.account-links a { padding: 6px 0; color: var(--line); }
+.account-links a:hover { color: var(--white); }
+
+.account-seat { display: grid; grid-template-columns: 48px 1fr; gap: 14px; align-items: center; }
+.account-seat .face { width: 48px; height: 48px; }
+.account-seat .id { font: 600 19px/1.25 var(--body); color: var(--white); }
+.account-seat .side { color: var(--tint-text); }
+.account-seat .office { color: var(--key); }
+.account-foot { display: flex; gap: 10px; justify-content: space-between; }
+
+@media (max-width: 560px) {
+  .account-button { max-width: 160px; }
+  .account-dialog .btn, .account-close { min-height: 44px; }
+  .account-close { width: 44px; }
+}

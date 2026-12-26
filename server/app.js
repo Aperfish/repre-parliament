@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createAccounts } from './accounts.js';
 import { createAuth, MIN_PASSWORD } from './auth.js';
 import { createNameTracker } from './names.js';
 import { createAvatars, lookupPlayers } from './players.js';
@@ -32,7 +33,7 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createApp({ dataDir, secureCookie = true, production = true, fetch = globalThis.fetch, nameOptions }) {
+export function createApp({ dataDir, secureCookie = true, production = true, fetch = globalThis.fetch, nameOptions, accounts: accountConfig = {} }) {
   const store = openStore(dataDir);
   const auth = createAuth(store);
   const avatar = createAvatars(join(dataDir, 'avatars'), { fetch });
@@ -98,9 +99,13 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
   // The app only listens behind the reverse proxy, which overwrites X-Real-IP.
   const clientIp = (req) => String(req.headers['x-real-ip'] ?? req.socket.remoteAddress);
 
+  const accounts = createAccounts({ store, fetch, secureCookie, http: { HttpError, send, sendJson, readJson }, ...accountConfig });
+  const houseState = () => accounts.mark(store.state());
+  const withAvatars = (policy) => policy.replace("img-src 'self'", `img-src 'self' ${accounts.imageSources}`);
+
   /** The page with the current house embedded, so it draws without a second request. */
   const sendPage = (req, res) => {
-    const state = store.state();
+    const state = houseState();
     const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     const seats = state.factions.reduce((n, f) => n + f.members.length, 0);
     const html = load(files.get('/index.html')).body.toString('utf8')
@@ -108,7 +113,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       .replaceAll('%DESCRIPTION%', () => esc(`${state.settings.subtitle || state.settings.title}，共 ${seats} 席。点击席位查看成员的官网档案。`))
       .replace('%STATE%', () => JSON.stringify(state).replace(/</g, '\\u003c'));
     const etag = `"${createHash('sha1').update(html).digest('base64url')}"`;
-    const headers = { ETag: etag, 'Cache-Control': 'no-cache', 'Content-Security-Policy': PAGE_CSP };
+    const headers = { ETag: etag, 'Cache-Control': 'no-cache', 'Content-Security-Policy': withAvatars(PAGE_CSP) };
     if (unchanged(req, etag)) { res.writeHead(304, headers); res.end(); return; }
     send(res, 200, html, { 'Content-Type': TYPES['.html'], ...headers });
   };
@@ -147,6 +152,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'DELETE logos/:id': (req, url, id) => { store.setLogo(id, null); },
     'PATCH settings': async (req) => { store.updateSettings(await readJson(req)); },
     'PUT import': async (req) => { store.importAll(await readJson(req, 2 * 1024 * 1024)); },
+    ...accounts.consoleRoutes,
   };
 
   // These answer without the state, so the page can ask for progress without redrawing the board.
@@ -194,20 +200,22 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const handler = consoleRoutes[`${req.method} ${path}`] ?? (id && consoleRoutes[`${req.method} ${collection}/:id`]);
     if (!handler) throw new HttpError(404, '没有这个接口');
     const extra = await handler(req, url, id);
-    return sendJson(res, 200, { ...extra, state: store.state(), updatedAt: store.updatedAt() });
+    return sendJson(res, 200, { ...extra, state: houseState(), claims: accounts.forConsole(), updatedAt: store.updatedAt() });
   };
 
   const handle = async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const path = decodeURIComponent(url.pathname);
     if (path.startsWith('/api/console/')) return consoleApi(req, res, url, path.slice('/api/console/'.length));
+    const accountRoute = accounts.route(path);
+    if (accountRoute) return accountRoute(req, res, url);
     if (!['GET', 'HEAD'].includes(req.method)) throw new HttpError(405, '不支持的请求方式');
 
     if (path === '/' || path === '/index.html') return sendPage(req, res);
     if (path === '/console' || path === '/console/') {
-      return sendFile(req, res, files.get('/console/index.html'), { 'Content-Security-Policy': CONSOLE_CSP, 'X-Robots-Tag': 'noindex' });
+      return sendFile(req, res, files.get('/console/index.html'), { 'Content-Security-Policy': withAvatars(CONSOLE_CSP), 'X-Robots-Tag': 'noindex' });
     }
-    if (path === '/api/parliament') return sendJson(res, 200, { ...store.state(), updatedAt: store.updatedAt() }, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+    if (path === '/api/parliament') return sendJson(res, 200, { ...houseState(), updatedAt: store.updatedAt() }, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
     if (path === '/healthz') { store.updatedAt(); return send(res, 200, 'ok', { 'Content-Type': 'text/plain' }); }
 
     const icon = path.match(/^\/avatar\/([0-9a-f]{32})\.png$/);
