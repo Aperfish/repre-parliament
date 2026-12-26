@@ -40,6 +40,10 @@
 - 认领跟着 UUID 走；没有 UUID 的成员，认领跟着成员本身。成员被删除后认领会保留，席位恢复就自动接上。
 - 公开数据只有 `claimed: true`。认领关系只在 `parliament.db` 里，管理台导出的 JSON 和 `backups/` 都不含它，换机器时要连数据库一起搬。
 
+博客站点配置 `/opt/1panel/www/conf.d/asatorina.top.conf` 里手工加了 `location = /repre-connect`（即 `deploy/repre-connect.conf`）。在 1Panel 里改过博客网站设置后，要确认它还在，否则登录会失败。
+
+Cloudflare 会把 JS/CSS 的浏览器缓存改成 4 小时，所以页面里的脚本和样式地址都带内容版本号（`/v/<版本>/…`），发布后立即生效。
+
 ## 常用命令
 
 设置或重置管理密码：
@@ -48,7 +52,7 @@
 
 更新程序（在本目录运行，不碰线上数据）：
 
-    tar -czf - --exclude=./data --exclude=./test --exclude=./.git . | ssh tyvps "tar -xzf - -C /opt/repre-parliament && cd /opt/repre-parliament && docker compose up -d --build"
+    tar -czf - --exclude=./data --exclude=./test --exclude=./dev --exclude=./.git . | ssh tyvps "tar -xzf - -C /opt/repre-parliament && cd /opt/repre-parliament && docker compose up -d --build"
 
 本地运行与测试：
 
