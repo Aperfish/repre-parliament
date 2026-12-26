@@ -17,38 +17,61 @@
 <script type="module" src="/house.js"></script>
 </head>
 <body>
-<header class="head">
+<header class="topbar">
   <a class="brand" id="home" title="返回博客">
-    <img class="brand-mark" src="/img/millennium-mark-outline.svg" alt="" width="72" height="47">
-    <img class="brand-word" src="/img/millennium-word-cyan.svg" alt="千年科学学园，返回博客" width="180" height="34">
+    <img class="brand-mark" src="/img/millennium-mark-outline.svg" alt="" width="46" height="30">
+    <img class="brand-word" src="/img/millennium-word-cyan.svg" alt="千年科学学园，返回博客" width="138" height="26">
   </a>
-  <div class="plate"><div><h1 id="title"></h1><p id="subtitle"></p></div></div>
-  <div class="tools">
-    <button type="button" class="btn" id="toggle-names" aria-pressed="true">姓名</button>
-    <button type="button" class="btn" id="toggle-faces" aria-pressed="false">头像</button>
-    <div id="account" hidden></div>
-  </div>
+  <div class="tray"><div id="account" hidden></div></div>
 </header>
 
-<main>
-  <section class="chamber" aria-label="议席图">
-    <svg id="house" tabindex="-1" role="group" aria-label="议席，左右方向键切换"></svg>
-    <p class="empty" id="empty" hidden>还没有成员，请在管理台添加。</p>
+<main class="window">
+  <section class="hall frame" aria-label="议席图">
+    <div class="caption"><h1 id="title"></h1><p id="subtitle"></p></div>
+
+    <div class="spread" id="spread">
+      <h2>席位分布</h2>
+      <p class="figure"><strong id="total"></strong>席位</p>
+      <p class="figure key"><strong id="majority"></strong>过半</p>
+      <div class="chart" id="chart" role="img"></div>
+    </div>
+
+    <div class="corner">
+      <button type="button" class="square" id="help" popovertarget="guide" aria-label="这张图怎么看" title="这张图怎么看"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.500 2h3v2.500h-3zM5 6.500h4.500V12H11v2H5v-2h1.500V8.500H5z"/></svg></button>
+      <a class="square" id="leave" aria-label="离开众议院，返回博客" title="返回博客"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.500 1.500l13 13m0-13l-13 13"/></svg></a>
+      <button type="button" class="check" id="toggle-names" aria-pressed="true">姓名</button>
+      <button type="button" class="check" id="toggle-faces" aria-pressed="false">头像</button>
+    </div>
+
+    <div class="stage">
+      <svg id="house" tabindex="-1" role="group" aria-label="议席，左右方向键切换"></svg>
+      <p class="empty" id="empty" hidden>还没有成员，请在管理台添加。</p>
+    </div>
+
+    <div class="cards" id="factions" role="group" aria-label="派系"></div>
   </section>
 
-  <aside class="roster" aria-label="派系与成员">
-    <div class="search"><input id="search" type="search" placeholder="查找玩家 ID" aria-label="查找玩家 ID" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-    <div id="factions"></div>
-    <div id="results" hidden></div>
+  <aside class="side">
+    <section class="frame dossier" id="dossier" aria-label="当前席位"></section>
+    <section class="frame roster" aria-label="议院名册">
+      <h2><span>议院</span><span>名册</span></h2>
+      <input id="search" type="search" placeholder="查找玩家 ID" aria-label="查找玩家 ID" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p class="tally" id="tally" role="status"></p>
+      <div class="scroll" id="list"></div>
+    </section>
   </aside>
 </main>
 
-<footer class="balance">
-  <p class="total"><strong id="total"></strong> 席</p>
-  <div class="bar"><div id="bar"></div><p id="majority"></p></div>
-</footer>
-
-<div id="dossier" class="dossier" hidden></div>
+<div class="tip" id="tip" aria-hidden="true" hidden></div>
+<div class="guide frame" id="guide" popover>
+  <h2>这张图怎么看</h2>
+  <p>一个圆点是一名成员，颜色是所属派系。左上角的黄线是过半需要的席位数。</p>
+  <p class="by-mouse">把指针移到圆点上看档案，点击会在新标签页打开官网档案。</p>
+  <p class="by-touch">点一下圆点看档案，再点“查看官网档案”打开官网。</p>
+  <p>点派系卡片，只看这个派系的成员。</p>
+  <p class="by-mouse">左右方向键换席位，Esc 取消当前的选择。</p>
+  <button type="button" class="btn" popovertarget="guide" popovertargetaction="hide">知道了</button>
+</div>
 <noscript><p class="empty">这个页面需要启用 JavaScript 才能显示议席。</p></noscript>
 </body>
 </html>

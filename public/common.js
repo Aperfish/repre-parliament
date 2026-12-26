@@ -16,7 +16,8 @@ export function readable(hex, target = 5) {
   }
   return '#fff';
 }
-export const inkOn = (hex) => (contrast(rgb(hex), GROUND) >= contrast(rgb(hex), [255, 255, 255]) ? '#061016' : '#ffffff');
+/** Lines and small marks: the faction colour itself unless it would vanish into the ground. */
+export const edgeOf = (hex) => readable(hex, 2);
 
 /** el('p.bio', { text }, child, ...) — text is always set as text, never as markup. */
 export function el(spec, props = {}, ...children) {
