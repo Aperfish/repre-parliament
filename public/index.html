@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>%TITLE%</title>
+<meta name="description" content="%DESCRIPTION%">
+<meta property="og:title" content="%TITLE%">
+<meta property="og:description" content="%DESCRIPTION%">
+<meta name="theme-color" content="#061016">
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/douyin-00.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/house.css">
+<script type="application/json" id="state">%STATE%</script>
+<script type="module" src="/house.js"></script>
+</head>
+<body>
+<header class="head">
+  <a class="brand" id="home" title="返回博客">
+    <img class="brand-mark" src="/img/millennium-mark-outline.svg" alt="" width="72" height="47">
+    <img class="brand-word" src="/img/millennium-word-cyan.svg" alt="千年科学学园，返回博客" width="180" height="34">
+  </a>
+  <div class="plate"><div><h1 id="title"></h1><p id="subtitle"></p></div></div>
+  <div class="tools">
+    <button type="button" class="btn" id="toggle-names" aria-pressed="true">姓名</button>
+    <button type="button" class="btn" id="toggle-faces" aria-pressed="false">头像</button>
+    <div id="account" hidden></div>
+  </div>
+</header>
+
+<main>
+  <section class="chamber" aria-label="议席图">
+    <svg id="house" tabindex="-1" role="group" aria-label="议席，左右方向键切换"></svg>
+    <p class="empty" id="empty" hidden>还没有成员，请在管理台添加。</p>
+  </section>
+
+  <aside class="roster" aria-label="派系与成员">
+    <div class="search"><input id="search" type="search" placeholder="查找玩家 ID" aria-label="查找玩家 ID" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div id="factions"></div>
+    <div id="results" hidden></div>
+  </aside>
+</main>
+
+<footer class="balance">
+  <p class="total"><strong id="total"></strong> 席</p>
+  <div class="bar"><div id="bar"></div><p id="majority"></p></div>
+</footer>
+
+<div id="dossier" class="dossier" hidden></div>
+<noscript><p class="empty">这个页面需要启用 JavaScript 才能显示议席。</p></noscript>
+</body>
+</html>

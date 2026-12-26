@@ -1,0 +1,277 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { FILL_STRATEGIES } from '../public/hemicycle.js';
+
+const SEED = new URL('./seed.json', import.meta.url);
+const BACKUPS_KEPT = 60;
+
+export class InputError extends Error {}
+const fail = (message) => { throw new InputError(message); };
+
+const text = (value, label, max, { required = false } = {}) => {
+  const s = String(value ?? '').trim();
+  if (required && !s) fail(`${label}不能为空`);
+  if ([...s].length > max) fail(`${label}最多 ${max} 个字`);
+  return s;
+};
+const httpUrl = (value, label) => {
+  const s = text(value, label, 300);
+  if (s && !/^https?:\/\/[^\s]+$/i.test(s)) fail(`${label}需要以 http:// 或 https:// 开头`);
+  return s;
+};
+const playerName = (value) => {
+  const s = String(value ?? '').trim();
+  if (!/^[^\s/\\?#%&<>"'`]{1,32}$/.test(s)) fail(`“${s.slice(0, 40)}”不是有效的玩家 ID`);
+  return s;
+};
+const uuidOf = (value) => {
+  const s = String(value ?? '').replace(/-/g, '').trim().toLowerCase();
+  if (s && !/^[0-9a-f]{32}$/.test(s)) fail('UUID 应为 32 位十六进制');
+  return s || null;
+};
+const colorOf = (value) => (/^#[0-9a-f]{6}$/i.test(value ?? '') ? value.toUpperCase() : fail('颜色格式应为 #RRGGBB'));
+const integer = (value, min, max, label) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= min && n <= max ? n : fail(`${label}应为 ${min} 到 ${max} 的整数`);
+};
+
+const SETTINGS = {
+  title: (v) => text(v, '标题', 24, { required: true }),
+  subtitle: (v) => text(v, '副标题', 60),
+  homeUrl: (v) => httpUrl(v, '博客链接'),
+  profileUrl: (v) => {
+    const s = httpUrl(v, '官网档案链接');
+    return s.includes('{id}') ? s : fail('官网档案链接需要包含 {id}');
+  },
+  minRows: (v) => integer(v, 0, 30, '最少行数'),
+  strategy: (v) => (FILL_STRATEGIES.includes(v) ? v : fail('未知的填充方式')),
+  seatScale: (v) => (Number(v) >= 0.3 && Number(v) <= 1 ? Number(v) : fail('席位大小应在 0.3 到 1 之间')),
+};
+
+export function openStore(dir) {
+  const backups = join(dir, 'backups');
+  mkdirSync(backups, { recursive: true });
+  mkdirSync(join(dir, 'logos'), { recursive: true });
+  const db = new DatabaseSync(join(dir, 'parliament.db'));
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 3000;
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS factions (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, logo TEXT,
+      description TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS members (
+      id TEXT PRIMARY KEY, faction_id TEXT NOT NULL REFERENCES factions(id),
+      name TEXT NOT NULL COLLATE NOCASE UNIQUE, uuid TEXT,
+      title TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL
+    );
+  `);
+
+  const statements = new Map();
+  const sql = (query) => {
+    if (!statements.has(query)) statements.set(query, db.prepare(query));
+    return statements.get(query);
+  };
+  const getMeta = (key) => sql('SELECT value FROM meta WHERE key = ?').get(key)?.value;
+  const setMeta = (key, value) => sql('INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+
+  const transaction = (work) => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  };
+
+  const state = () => {
+    const members = sql('SELECT id, faction_id, name, uuid, title, bio FROM members ORDER BY position, rowid').all();
+    return {
+      settings: JSON.parse(getMeta('settings')),
+      factions: sql('SELECT id, name, color, logo, description FROM factions ORDER BY position, rowid').all().map((f) => ({
+        ...f,
+        members: members.filter((m) => m.faction_id === f.id).map(({ faction_id, ...m }) => ({ ...m })),
+      })),
+    };
+  };
+
+  /** Keep the state as it was before the first change of each day. */
+  const backup = () => {
+    const file = join(backups, `${new Date().toISOString().slice(0, 10)}.json`);
+    if (existsSync(file)) return;
+    writeFileSync(file, JSON.stringify(state(), null, 1));
+    readdirSync(backups).filter((f) => f.endsWith('.json')).sort().slice(0, -BACKUPS_KEPT).forEach((f) => rmSync(join(backups, f)));
+  };
+  const change = (work) => {
+    backup();
+    return transaction(() => {
+      const result = work();
+      setMeta('updatedAt', new Date().toISOString());
+      return result;
+    });
+  };
+
+  const requireFaction = (id) => sql('SELECT * FROM factions WHERE id = ?').get(String(id ?? '')) ?? fail('派系不存在，请刷新页面');
+  const requireMember = (id) => sql('SELECT * FROM members WHERE id = ?').get(String(id ?? '')) ?? fail('这名成员已不存在，请刷新页面');
+  const memberIds = (factionId) => sql('SELECT id FROM members WHERE faction_id = ? ORDER BY position, rowid').all(factionId).map((m) => m.id);
+  const seat = (factionId, ids) => ids.forEach((id, i) => sql('UPDATE members SET faction_id = ?, position = ? WHERE id = ?').run(factionId, i, id));
+  const nameTaken = (name, exceptId = '') => sql('SELECT id FROM members WHERE name = ? AND id <> ?').get(name, exceptId);
+
+  const replaceAll = (data) => {
+    const factions = Array.isArray(data?.factions) ? data.factions : fail('文件里没有派系数据');
+    if (factions.length > 60) fail('派系数量过多');
+    const settings = {};
+    for (const [key, parse] of Object.entries(SETTINGS)) settings[key] = parse(data.settings?.[key]);
+    db.exec('DELETE FROM members; DELETE FROM factions;');
+    factions.forEach((f, fi) => {
+      const id = /^[\w-]{1,40}$/.test(f.id ?? f.key ?? '') ? f.id ?? f.key : randomUUID();
+      sql('INSERT INTO factions VALUES (?, ?, ?, ?, ?, ?)').run(
+        id, text(f.name, '派系名称', 24, { required: true }), colorOf(f.color),
+        /^[\w.-]{1,80}$/.test(f.logo ?? '') ? f.logo : null, text(f.description, '派系说明', 400), fi,
+      );
+      (Array.isArray(f.members) ? f.members : []).forEach((m, mi) => {
+        const name = playerName(m.name);
+        if (nameTaken(name)) fail(`玩家 ID “${name}”重复`);
+        sql('INSERT INTO members VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+          /^[\w-]{1,40}$/.test(m.id ?? '') ? m.id : randomUUID(), id, name, uuidOf(m.uuid),
+          text(m.title, '职务', 40), text(m.bio, '简介', 600), mi,
+        );
+      });
+    });
+    setMeta('settings', JSON.stringify(settings));
+  };
+
+  if (!getMeta('settings')) {
+    transaction(() => {
+      replaceAll(JSON.parse(readFileSync(SEED, 'utf8')));
+      setMeta('updatedAt', new Date().toISOString());
+    });
+  }
+
+  return {
+    close: () => db.close(),
+    state,
+    updatedAt: () => getMeta('updatedAt'),
+    hasUuid: (uuid) => Boolean(sql('SELECT 1 FROM members WHERE uuid = ?').get(uuid)),
+
+    getPasswordHash: () => getMeta('passwordHash'),
+    setPasswordHash: (hash) => setMeta('passwordHash', hash),
+    addSession(hash, expiresAt) {
+      sql('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+      sql('INSERT INTO sessions VALUES (?, ?)').run(hash, expiresAt);
+    },
+    hasSession: (hash) => Boolean(sql('SELECT 1 FROM sessions WHERE token_hash = ? AND expires_at > ?').get(hash, Date.now())),
+    removeSession: (hash) => sql('DELETE FROM sessions WHERE token_hash = ?').run(hash),
+    clearSessions: () => sql('DELETE FROM sessions').run(),
+
+    /** Names the caller may add; throws before anything is written. */
+    checkNewNames(factionId, names) {
+      requireFaction(factionId);
+      const list = (Array.isArray(names) ? names : []).map(playerName);
+      if (!list.length) fail('请填写至少一个玩家 ID');
+      if (list.length > 200) fail('一次最多添加 200 人');
+      const seen = new Set();
+      for (const name of list) {
+        const key = name.toLowerCase();
+        if (seen.has(key)) fail(`“${name}”填写了两次`);
+        if (nameTaken(name)) fail(`“${name}”已经在席`);
+        seen.add(key);
+      }
+      return list;
+    },
+    addMembers: (factionId, people) => change(() => {
+      requireFaction(factionId);
+      const ids = memberIds(factionId);
+      const added = people.map(({ name, uuid }) => {
+        if (nameTaken(name)) fail(`“${name}”已经在席`);
+        const id = randomUUID();
+        sql("INSERT INTO members VALUES (?, ?, ?, ?, '', '', 0)").run(id, factionId, playerName(name), uuidOf(uuid));
+        return id;
+      });
+      seat(factionId, [...ids, ...added]);
+      return added;
+    }),
+    updateMember: (id, patch) => change(() => {
+      const m = requireMember(id);
+      const name = 'name' in patch ? playerName(patch.name) : m.name;
+      if (nameTaken(name, id)) fail(`“${name}”已经在席`);
+      sql('UPDATE members SET name = ?, uuid = ?, title = ?, bio = ? WHERE id = ?').run(
+        name,
+        'uuid' in patch ? uuidOf(patch.uuid) : m.uuid,
+        'title' in patch ? text(patch.title, '职务', 40) : m.title,
+        'bio' in patch ? text(patch.bio, '简介', 600) : m.bio,
+        id,
+      );
+      if ('factionId' in patch || 'index' in patch) {
+        const target = requireFaction(patch.factionId ?? m.faction_id).id;
+        const ids = memberIds(target).filter((other) => other !== id);
+        const index = patch.index == null ? ids.length : integer(patch.index, 0, 100000, '席次');
+        ids.splice(Math.min(index, ids.length), 0, id);
+        seat(target, ids);
+        if (target !== m.faction_id) seat(m.faction_id, memberIds(m.faction_id));
+      }
+    }),
+    /** Returns what restoreMember needs to undo the deletion. */
+    removeMember: (id) => change(() => {
+      const m = requireMember(id);
+      const index = memberIds(m.faction_id).indexOf(id);
+      sql('DELETE FROM members WHERE id = ?').run(id);
+      const { faction_id: factionId, position, ...rest } = m;
+      return { ...rest, factionId, index };
+    }),
+    restoreMember: (m) => change(() => {
+      const factionId = requireFaction(m.factionId).id;
+      const name = playerName(m.name);
+      if (nameTaken(name)) fail(`“${name}”已经在席`);
+      const id = randomUUID();
+      const ids = memberIds(factionId);
+      sql('INSERT INTO members VALUES (?, ?, ?, ?, ?, ?, 0)').run(id, factionId, name, uuidOf(m.uuid), text(m.title, '职务', 40), text(m.bio, '简介', 600));
+      ids.splice(Math.min(integer(m.index, 0, 100000, '席次'), ids.length), 0, id);
+      seat(factionId, ids);
+    }),
+
+    addFaction: (f) => change(() => {
+      const id = randomUUID();
+      const position = sql('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM factions').get().next;
+      sql('INSERT INTO factions VALUES (?, ?, ?, NULL, ?, ?)').run(id, text(f.name, '派系名称', 24, { required: true }), colorOf(f.color), text(f.description, '派系说明', 400), position);
+      return id;
+    }),
+    updateFaction: (id, patch) => change(() => {
+      const f = requireFaction(id);
+      sql('UPDATE factions SET name = ?, color = ?, description = ? WHERE id = ?').run(
+        'name' in patch ? text(patch.name, '派系名称', 24, { required: true }) : f.name,
+        'color' in patch ? colorOf(patch.color) : f.color,
+        'description' in patch ? text(patch.description, '派系说明', 400) : f.description,
+        id,
+      );
+      if ('index' in patch) {
+        const ids = sql('SELECT id FROM factions ORDER BY position, rowid').all().map((row) => row.id).filter((other) => other !== id);
+        ids.splice(Math.min(integer(patch.index, 0, 1000, '顺序'), ids.length), 0, id);
+        ids.forEach((other, i) => sql('UPDATE factions SET position = ? WHERE id = ?').run(i, other));
+      }
+    }),
+    setLogo: (id, logo) => change(() => {
+      requireFaction(id);
+      sql('UPDATE factions SET logo = ? WHERE id = ?').run(logo, id);
+    }),
+    removeFaction: (id) => change(() => {
+      requireFaction(id);
+      if (memberIds(id).length) fail('这个派系还有成员，请先把他们移走或删除');
+      sql('DELETE FROM factions WHERE id = ?').run(id);
+    }),
+    updateSettings: (patch) => change(() => {
+      const settings = JSON.parse(getMeta('settings'));
+      for (const [key, parse] of Object.entries(SETTINGS)) if (key in patch) settings[key] = parse(patch[key]);
+      setMeta('settings', JSON.stringify(settings));
+    }),
+    importAll: (data) => change(() => replaceAll(data)),
+  };
+}

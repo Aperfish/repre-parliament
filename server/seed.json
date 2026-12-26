@@ -1,0 +1,340 @@
+{
+ "settings": {
+  "title": "众议院",
+  "subtitle": "千年科技学院 | TSL分部",
+  "profileUrl": "https://zenoxs.cn/player/{id}?period=all",
+  "homeUrl": "https://asatorina.top/",
+  "minRows": 0,
+  "strategy": "default",
+  "seatScale": 0.8
+ },
+ "factions": [
+  {
+   "key": "seminar",
+   "name": "研讨会",
+   "color": "#00AEEF",
+   "logo": "seminar.svg",
+   "members": [
+    {
+     "name": "Aperfish",
+     "uuid": "e663f031af0c4572912f77a5432aac02",
+     "title": "负责人"
+    },
+    {
+     "name": "Huang_Jin_DaDa",
+     "uuid": "1168d1861254462da8e6d0b2f3561c85"
+    },
+    {
+     "name": "Noa_saline",
+     "uuid": "f40dc3fc1d55432cb91d15c32a497f78"
+    },
+    {
+     "name": "SiYue_ovo",
+     "uuid": "a9100766bff74fecbccebd73b026d9ce"
+    },
+    {
+     "name": "MlpockylM",
+     "uuid": "635476199ee34f478dd7893fd5039ffa"
+    },
+    {
+     "name": "GZpigeon",
+     "uuid": "5884aa9913f940a6a51d6996f95e4741"
+    },
+    {
+     "name": "SanQi_sama",
+     "uuid": "f79a46aa44fd4fc2939d614676a49327"
+    },
+    {
+     "name": "MEI_DI_",
+     "uuid": "3f2bd21f79774d2f8cc5897dfd6a0b9d"
+    },
+    {
+     "name": "Ender_rs",
+     "uuid": "ba4434ca1e1b4cdc8bfa08f8ed67e887"
+    },
+    {
+     "name": "mo_jin_",
+     "uuid": "2fbebf2a0e3d4a11a7138cc4d5ac53fa"
+    }
+   ]
+  },
+  {
+   "key": "gamedev",
+   "name": "游戏部",
+   "color": "#59C7C2",
+   "logo": "gamedev.svg",
+   "members": [
+    {
+     "name": "Me1odya",
+     "uuid": "34ea1db483c6435cb99b25ab787ea7e3",
+     "title": "负责人"
+    },
+    {
+     "name": "XinMiao_nya",
+     "uuid": "0a15d44b9bad4fd89bdb476a39d252e9"
+    },
+    {
+     "name": "a9a9",
+     "uuid": "0918943335ef4bcbb9fd395a386ac3d7"
+    },
+    {
+     "name": "Liveliy",
+     "uuid": null
+    },
+    {
+     "name": "Qian_Zhou_",
+     "uuid": "bf84283096044855880da1ba20db784d"
+    },
+    {
+     "name": "Mitsuruka",
+     "uuid": "8bae74cb2be748e9b2097a940fe6d5ac"
+    },
+    {
+     "name": "NANEsAnkh",
+     "uuid": "18b2591ace9c42e096d4d80453de8295"
+    },
+    {
+     "name": "Do_th_row",
+     "uuid": "c2b13c0669f94f23b79764834635be0f"
+    },
+    {
+     "name": "Charon7851",
+     "uuid": "d0f52a117ded44d28250bb83d22347e4"
+    },
+    {
+     "name": "wataxiXSM",
+     "uuid": "dcf83665a19e451689f65de6c33d65b8"
+    },
+    {
+     "name": "noeru_Aki",
+     "uuid": "f3421fe7b89d42209ed951dfa8d70faa"
+    },
+    {
+     "name": "ZheZhi_Wang_Que",
+     "uuid": "049c7d97747244f48e9a1fb34ccb32f8"
+    },
+    {
+     "name": "TTFS_",
+     "uuid": "883c33b3313a446088957f840e5e98b8"
+    }
+   ]
+  },
+  {
+   "key": "aki",
+   "name": "安芸市",
+   "color": "#D52814",
+   "logo": "aki.svg",
+   "members": [
+    {
+     "name": "stg666",
+     "uuid": "69f793d4aae244b7a47374f2dbbb6a95"
+    },
+    {
+     "name": "Mo_Mo_W",
+     "uuid": "c9f2b147a214412fa7831eae115089d2"
+    },
+    {
+     "name": "xiaoyi_2233",
+     "uuid": "d609aaac22644c4da3199b60e134ccca",
+     "title": "负责人"
+    },
+    {
+     "name": "v1brant625",
+     "uuid": "e2524d7ac5e84ddc9e9defe0a6aed6b6"
+    },
+    {
+     "name": "nanoite",
+     "uuid": "09ac321d770a432799980854afb84bec"
+    },
+    {
+     "name": "Yeah_1_1",
+     "uuid": "303898cb967d41c7a3ae6bd508f34205"
+    }
+   ]
+  },
+  {
+   "key": "novinsk",
+   "name": "诺文斯克",
+   "color": "#B0B0B0",
+   "logo": null,
+   "members": [
+    {
+     "name": "Vanicyr",
+     "uuid": "53e7e1f75bf44cbaad712b6651e45fae"
+    },
+    {
+     "name": "SentientRook131",
+     "uuid": "d7f722b13ef74b3c8508d38117e5b6c4"
+    },
+    {
+     "name": "WElpmisW",
+     "uuid": "14ff7d02d937492ebc6b988085358a69"
+    },
+    {
+     "name": "C41b1_m4h1r0_",
+     "uuid": null
+    },
+    {
+     "name": "Small_U2333",
+     "uuid": "49c3cfe419c64dfeac090e49f4bab806"
+    },
+    {
+     "name": "arcspera",
+     "uuid": "2904fefb575a48ca9f779ef16753512e"
+    },
+    {
+     "name": "Tmustill",
+     "uuid": "7c8bc17faa0a4b809c08a2d82366fe3a"
+    }
+   ]
+  },
+  {
+   "key": "homeward",
+   "name": "回家部",
+   "color": "#1658FF",
+   "logo": null,
+   "members": [
+    {
+     "name": "LinCuoYu",
+     "uuid": "4a29bdde4677432f80a9f8a46a705e3e"
+    },
+    {
+     "name": "Scone124",
+     "uuid": null
+    },
+    {
+     "name": "Share_Assassin",
+     "uuid": "d186e3d4b79b455da23aedc5fa7493f3"
+    },
+    {
+     "name": "_ShiLi_",
+     "uuid": null
+    },
+    {
+     "name": "Yao1Dyse",
+     "uuid": null
+    },
+    {
+     "name": "HanHanchen14",
+     "uuid": null
+    },
+    {
+     "name": "X789",
+     "uuid": "4976d286d97044bc94dd82870672701f"
+    },
+    {
+     "name": "europeanteam",
+     "uuid": "44c6d8554f51463fb63ed1eeccf3fc23"
+    },
+    {
+     "name": "xiaoshayu520",
+     "uuid": "ce6f031f76894a7bab366b3489fbfcd0"
+    },
+    {
+     "name": "MunXuan",
+     "uuid": "10cf402d20d640668f2b13e3ce350a01"
+    },
+    {
+     "name": "Atsukishiro",
+     "uuid": "716377d0a4df4db38b3e33729dbd4359"
+    },
+    {
+     "name": "hifumi0721",
+     "uuid": null
+    },
+    {
+     "name": "liliaij",
+     "uuid": "126b385cb26c453a9a956923bd607873"
+    },
+    {
+     "name": "Hsinking_HZ",
+     "uuid": "7d95dba3db35415486a0d01308f72032"
+    },
+    {
+     "name": "ZetaXeon",
+     "uuid": "bc7ddffce74f49439bafa8e6e79e7634"
+    },
+    {
+     "name": "3erfgbtyh2wd",
+     "uuid": "52b479f5867b45bd8d2cce58047a4358"
+    },
+    {
+     "name": "Forst0_0",
+     "uuid": "0d6dac0d74934779ac6b6d53a00a70ed"
+    },
+    {
+     "name": "qishui_0",
+     "uuid": "02d4e2f6bca64eeb8bac2c2327c3e304"
+    },
+    {
+     "name": "Naive_god",
+     "uuid": "5224d2dc1ba84bde8c9ebd3afc6214a3"
+    },
+    {
+     "name": "Bamboo_Lin",
+     "uuid": "8e84c5e3fa0c4e519420b9abe590e3d3"
+    },
+    {
+     "name": "SuperSteve2333",
+     "uuid": "7bf0d49e63b54a82960bf45472399b8b"
+    },
+    {
+     "name": "x34s",
+     "uuid": null
+    },
+    {
+     "name": "Wualice",
+     "uuid": null
+    },
+    {
+     "name": "XingQi123opq",
+     "uuid": "e45471320af443989c83cbf8ce72df7c"
+    },
+    {
+     "name": "IDK_Whats_MyName",
+     "uuid": "15fee4c1e1264073971d73e0d5afd10a"
+    },
+    {
+     "name": "youzuchuya",
+     "uuid": null
+    },
+    {
+     "name": "sd_dt",
+     "uuid": "52f1d1a5cdba49e791cd28283c0318b4"
+    },
+    {
+     "name": "Bluebulu998",
+     "uuid": "6fbd0d53589d4157bb22ba8b18327530"
+    },
+    {
+     "name": "Shaodianzi",
+     "uuid": "0f7d1acf167a4fdb9b40999eb3dbe671"
+    },
+    {
+     "name": "zprotect01",
+     "uuid": "c49febb4832840d8ba94a5e25e96959c"
+    },
+    {
+     "name": "Mifanqwq",
+     "uuid": "d271ed44305a4541bcde46704386a157"
+    },
+    {
+     "name": "GilooMnehSjdhc",
+     "uuid": "586535864f7a49bf8032796861b9adad"
+    },
+    {
+     "name": "sucoFehtekaT",
+     "uuid": null
+    },
+    {
+     "name": "Si_fang233",
+     "uuid": "35aa2c50ce074d3d9df03e1ed7cf3fe6"
+    },
+    {
+     "name": "Yuki_1543",
+     "uuid": "8d114978d83b4f09b1d3276eea67de5e"
+    }
+   ]
+  }
+ ]
+}

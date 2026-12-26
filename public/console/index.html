@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#061016">
+<title>议席管理台</title>
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/console/console.css">
+<script type="module" src="/console/console.js"></script>
+</head>
+<body>
+<section id="gate" class="gate" hidden>
+  <h1>议席管理台</h1>
+  <form id="login">
+    <input type="text" name="username" value="admin" autocomplete="username" hidden>
+    <label>管理密码<input type="password" name="password" autocomplete="current-password" required></label>
+    <p class="error" role="alert" hidden></p>
+    <button class="btn primary">登录</button>
+  </form>
+  <div id="setup" hidden>
+    <p>还没有设置管理密码。在服务器上运行下面这条命令，设好后刷新本页：</p>
+    <code>docker exec -it repre-parliament node server/set-password.js</code>
+  </div>
+</section>
+
+<div id="desk" hidden>
+  <header class="top">
+    <h1>议席管理台</h1>
+    <nav>
+      <a class="btn" href="/" target="_blank" rel="noopener">查看众议院</a>
+      <button type="button" class="btn" id="open-settings">排布与文字</button>
+      <button type="button" class="btn" id="open-backup">导出与导入</button>
+      <button type="button" class="btn" id="open-password">修改密码</button>
+      <button type="button" class="btn" id="logout">退出</button>
+    </nav>
+  </header>
+
+  <section class="intake">
+    <form id="add">
+      <h2>添加成员</h2>
+      <label>玩家 ID<textarea name="names" rows="4" placeholder="一行一个，可以一次粘贴多个" autocapitalize="off" spellcheck="false" required></textarea></label>
+      <div class="row">
+        <label class="grow">派系<select name="factionId"></select></label>
+        <button class="btn primary">添加</button>
+      </div>
+    </form>
+    <figure><svg id="preview" role="img" aria-label="议席预览"></svg><figcaption id="tally"></figcaption></figure>
+  </section>
+
+  <section class="board-head">
+    <h2>派系与成员</h2>
+    <p><span class="by-mouse">拖动成员可以换席位或换派系，越靠上越靠左。</span><span class="by-touch">点“编辑”可以换席位或换派系，越靠上越靠左。</span></p>
+    <input id="filter" type="search" placeholder="筛选 ID" aria-label="筛选 ID" autocomplete="off" spellcheck="false">
+    <button type="button" class="btn" id="new-faction">新增派系</button>
+  </section>
+  <section class="board" id="board"></section>
+</div>
+
+<dialog id="dialog"></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

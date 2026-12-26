@@ -1,0 +1,40 @@
+/* Colours are the game's own text colours, from TNO's interface/TNO_fonts.gfx. */
+:root {
+  color-scheme: dark;
+  --ground: #061016;
+  --raised: #0b1c23;
+  --raised-2: #12292f;
+  --text: #b2c9c2;      /* §F default */
+  --bio: #c3b091;       /* §L biographies */
+  --line: #59c7c2;      /* §D CRT blue */
+  --line-dim: #1f4a4d;
+  --teal: #2f8a87;      /* §B */
+  --neon: #23ceff;      /* §M */
+  --white: #fff;        /* §W */
+  --key: #dcda50;       /* §Y highlighted values */
+  --good: #85ea8e;      /* §G */
+  --bad: #e08282;       /* §R */
+  --display: 'Aldrich', 'Douyin Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --body: 'Oxanium', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+}
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 400 15px/1.55 var(--body); -webkit-text-size-adjust: 100%; }
+h1, h2, h3, p { margin: 0; }
+a { color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+::selection { background: var(--teal); color: var(--white); }
+
+.btn {
+  min-height: 36px; padding: 4px 16px 3px; cursor: pointer; white-space: nowrap;
+  background: var(--raised); border: 1px solid var(--teal); color: var(--line);
+  font: 400 15px/1.4 var(--display);
+}
+.btn:hover { background: var(--raised-2); border-color: var(--line); color: var(--white); }
+.btn[aria-pressed='true'] { background: var(--line); border-color: var(--line); color: var(--ground); }
+.btn:disabled { opacity: .45; cursor: default; }
+
+.face { image-rendering: pixelated; object-fit: cover; background: var(--raised-2); }
+.emblem { display: block; background: var(--tint); -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
+.emblem.plain { -webkit-mask: none; mask: none; border-radius: 50%; scale: .5; }

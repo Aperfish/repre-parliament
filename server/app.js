@@ -1,0 +1,230 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createAuth, MIN_PASSWORD } from './auth.js';
+import { createAvatars, lookupPlayers } from './players.js';
+import { InputError, openStore } from './store.js';
+
+const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
+const COOKIE = 'repre_session';
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+const LOGO_KINDS = [
+  ['.png', (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))],
+  ['.webp', (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP'],
+  ['.svg', (b) => /^\uFEFF?\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(b.toString('utf8', 0, 4096))],
+];
+
+const csp = (frameAncestors) => [
+  "default-src 'self'", "img-src 'self' data: blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", `frame-ancestors ${frameAncestors}`,
+].join('; ');
+// Cloudflare inserts its visitor-statistics script into pages it proxies. Allowed on the public page only.
+const PAGE_CSP = `${csp("'self' https://asatorina.top https://*.asatorina.top")}; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com`;
+const CONSOLE_CSP = csp("'none'");
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export function createApp({ dataDir, secureCookie = true, production = true, fetch = globalThis.fetch }) {
+  const store = openStore(dataDir);
+  const auth = createAuth(store);
+  const avatar = createAvatars(join(dataDir, 'avatars'), { fetch });
+  const logoDir = join(dataDir, 'logos');
+
+  // Static files are listed once, so a request can only ever name a file that is really in public/.
+  const files = new Map();
+  for (const entry of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    files.set(`/${path.slice(PUBLIC.length).split(sep).join('/')}`, path);
+  }
+  const cache = new Map();
+  const load = (path) => {
+    if (production && cache.has(path)) return cache.get(path);
+    const body = readFileSync(path);
+    const file = { body, etag: `"${createHash('sha1').update(body).digest('base64url')}"` };
+    cache.set(path, file);
+    return file;
+  };
+
+  const send = (res, status, body, headers = {}) => {
+    res.writeHead(status, { 'Content-Length': Buffer.byteLength(body), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', ...headers });
+    res.end(res.req.method === 'HEAD' ? undefined : body);
+  };
+  // nginx marks the tag weak (W/) when it compresses the reply.
+  const unchanged = (req, etag) => req.headers['if-none-match']?.replace(/^W\//, '') === etag;
+  const sendJson = (res, status, data, headers = {}) => send(res, status, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+
+  const sendFile = (req, res, path, headers = {}) => {
+    const { body, etag } = load(path);
+    const type = TYPES[extname(path)] ?? 'application/octet-stream';
+    const lasting = path.includes(`${sep}fonts${sep}`) && path.endsWith('.woff2');
+    const common = { ETag: etag, 'Cache-Control': lasting ? 'public, max-age=31536000, immutable' : 'no-cache', ...headers };
+    if (unchanged(req, etag)) { res.writeHead(304, common); res.end(); return; }
+    send(res, 200, body, { 'Content-Type': type, ...common });
+  };
+
+  const readBody = async (req, limit) => {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > limit) throw new HttpError(413, `内容过大，最多 ${Math.round(limit / 1024)} KB`);
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  };
+  const readJson = async (req, limit = 64 * 1024) => {
+    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new HttpError(415, '请求格式不正确');
+    let data;
+    try { data = JSON.parse((await readBody(req, limit)).toString('utf8')); } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(400, '请求内容不是有效的 JSON');
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, '请求格式不正确');
+    return data;
+  };
+
+  const token = (req) => (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+  const cookie = (value, maxAge) => `${COOKIE}=${value}; Path=/api/console; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secureCookie ? '; Secure' : ''}`;
+  // The app only listens behind the reverse proxy, which overwrites X-Real-IP.
+  const clientIp = (req) => String(req.headers['x-real-ip'] ?? req.socket.remoteAddress);
+
+  /** The page with the current house embedded, so it draws without a second request. */
+  const sendPage = (req, res) => {
+    const state = store.state();
+    const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const seats = state.factions.reduce((n, f) => n + f.members.length, 0);
+    const html = load(files.get('/index.html')).body.toString('utf8')
+      .replaceAll('%TITLE%', () => esc([state.settings.title, state.settings.subtitle].filter(Boolean).join(' - ')))
+      .replaceAll('%DESCRIPTION%', () => esc(`${state.settings.subtitle || state.settings.title}，共 ${seats} 席。点击席位查看成员的官网档案。`))
+      .replace('%STATE%', () => JSON.stringify(state).replace(/</g, '\\u003c'));
+    const etag = `"${createHash('sha1').update(html).digest('base64url')}"`;
+    const headers = { ETag: etag, 'Cache-Control': 'no-cache', 'Content-Security-Policy': PAGE_CSP };
+    if (unchanged(req, etag)) { res.writeHead(304, headers); res.end(); return; }
+    send(res, 200, html, { 'Content-Type': TYPES['.html'], ...headers });
+  };
+
+  const saveLogo = async (req, id) => {
+    const body = await readBody(req, 512 * 1024);
+    const ext = LOGO_KINDS.find(([, test]) => test(body))?.[0];
+    if (!ext) throw new InputError('徽标需要是 PNG、WebP 或 SVG 图片');
+    const name = `${randomUUID()}${ext}`;
+    writeFileSync(join(logoDir, name), body);
+    try { store.setLogo(id, name); } catch (error) { rmSync(join(logoDir, name)); throw error; }
+  };
+
+  const withUuids = async (names) => {
+    const found = await lookupPlayers(names, { fetch });
+    return names.map((name) => found.get(name.toLowerCase()) ?? { name, uuid: null });
+  };
+
+  // Every handler below runs only for a signed-in editor and answers with the whole new state.
+  const consoleRoutes = {
+    'GET state': () => null,
+    'GET lookup': async (req, url) => ({ player: (await lookupPlayers([url.searchParams.get('name') ?? ''], { fetch })).values().next().value ?? null }),
+    'POST members': async (req) => {
+      const { factionId, names } = await readJson(req);
+      const people = await withUuids(store.checkNewNames(factionId, names));
+      store.addMembers(factionId, people);
+      return { added: people.map((p) => p.name), withoutIcon: people.filter((p) => !p.uuid).map((p) => p.name) };
+    },
+    'POST members/restore': async (req) => { store.restoreMember(await readJson(req)); },
+    'PATCH members/:id': async (req, url, id) => { store.updateMember(id, await readJson(req)); },
+    'DELETE members/:id': (req, url, id) => ({ removed: store.removeMember(id) }),
+    'POST factions': async (req) => ({ id: store.addFaction(await readJson(req)) }),
+    'PATCH factions/:id': async (req, url, id) => { store.updateFaction(id, await readJson(req)); },
+    'DELETE factions/:id': (req, url, id) => { store.removeFaction(id); },
+    'PUT logos/:id': async (req, url, id) => { await saveLogo(req, id); },
+    'DELETE logos/:id': (req, url, id) => { store.setLogo(id, null); },
+    'PATCH settings': async (req) => { store.updateSettings(await readJson(req)); },
+    'PUT import': async (req) => { store.importAll(await readJson(req, 2 * 1024 * 1024)); },
+  };
+
+  const consoleApi = async (req, res, url, path) => {
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      const origin = req.headers.origin;
+      if (origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, '来源不受信任');
+    }
+    if (req.method === 'GET' && path === 'session') {
+      return sendJson(res, 200, { configured: auth.isConfigured(), signedIn: auth.isValid(token(req)) });
+    }
+    if (req.method === 'POST' && path === 'login') {
+      const { password } = await readJson(req, 4096);
+      if (!auth.isConfigured()) throw new HttpError(409, '还没有设置管理密码');
+      const result = await auth.login(clientIp(req), String(password ?? '').slice(0, 200));
+      if (result.error === 'blocked') throw new HttpError(429, '尝试次数过多，请 10 分钟后再试');
+      if (result.error) throw new HttpError(401, '密码不正确');
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie(result.token, result.maxAge) });
+    }
+    if (!auth.isValid(token(req))) throw new HttpError(401, '登录已失效，请重新登录');
+    if (req.method === 'POST' && path === 'logout') {
+      auth.logout(token(req));
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+    }
+    if (req.method === 'POST' && path === 'password') {
+      const { current, next } = await readJson(req, 4096);
+      if ([...String(next ?? '')].length < MIN_PASSWORD) throw new InputError(`新密码至少需要 ${MIN_PASSWORD} 位`);
+      const result = await auth.login(clientIp(req), String(current ?? '').slice(0, 200));
+      if (result.error === 'blocked') throw new HttpError(429, '尝试次数过多，请 10 分钟后再试');
+      if (result.error) throw new InputError('当前密码不正确');
+      await auth.setPassword(String(next).slice(0, 200));
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+    }
+
+    const [collection, id] = path.split('/');
+    const handler = consoleRoutes[`${req.method} ${path}`] ?? (id && consoleRoutes[`${req.method} ${collection}/:id`]);
+    if (!handler) throw new HttpError(404, '没有这个接口');
+    const extra = await handler(req, url, id);
+    return sendJson(res, 200, { ...extra, state: store.state(), updatedAt: store.updatedAt() });
+  };
+
+  const handle = async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const path = decodeURIComponent(url.pathname);
+    if (path.startsWith('/api/console/')) return consoleApi(req, res, url, path.slice('/api/console/'.length));
+    if (!['GET', 'HEAD'].includes(req.method)) throw new HttpError(405, '不支持的请求方式');
+
+    if (path === '/' || path === '/index.html') return sendPage(req, res);
+    if (path === '/console' || path === '/console/') {
+      return sendFile(req, res, files.get('/console/index.html'), { 'Content-Security-Policy': CONSOLE_CSP, 'X-Robots-Tag': 'noindex' });
+    }
+    if (path === '/api/parliament') return sendJson(res, 200, { ...store.state(), updatedAt: store.updatedAt() }, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+    if (path === '/healthz') { store.updatedAt(); return send(res, 200, 'ok', { 'Content-Type': 'text/plain' }); }
+
+    const icon = path.match(/^\/avatar\/([0-9a-f]{32})\.png$/);
+    if (icon && store.hasUuid(icon[1])) {
+      const png = await avatar(icon[1]);
+      if (png) return send(res, 200, png, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=21600' });
+      return sendFile(req, res, files.get('/img/head.svg'), { 'Cache-Control': 'public, max-age=300' });
+    }
+    const logo = path.match(/^\/logo\/([\w-]+\.(?:svg|png|webp))$/);
+    if (logo) {
+      const builtIn = files.get(`/img/${logo[1]}`);
+      const body = builtIn ? load(builtIn).body : await readFile(join(logoDir, logo[1])).catch(() => null);
+      // Uploaded SVGs may contain anything: opened directly, they get no scripts and no origin.
+      if (body) return send(res, 200, body, { 'Content-Type': TYPES[extname(logo[1])], 'Cache-Control': 'public, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+    }
+    const file = files.get(path);
+    if (file && !path.endsWith('.html')) return sendFile(req, res, file);
+    throw new HttpError(404, '页面不存在');
+  };
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch((error) => {
+      const status = error instanceof HttpError ? error.status : error instanceof InputError ? 422 : error instanceof URIError ? 400 : 500;
+      if (status === 500) console.error(new Date().toISOString(), req.method, req.url.split('?')[0], error);
+      if (res.headersSent) return res.destroy();
+      if (status === 413) res.setHeader('Connection', 'close');
+      return sendJson(res, status, { error: status === 500 ? '服务器内部错误' : error.message });
+    });
+  });
+  server.requestTimeout = 30_000;
+  return { server, store, auth };
+}
