@@ -27,7 +27,7 @@ export function createField(canvas, gauge, quiet) {
   function far(k, a) {
     const loose = Math.min(k, 7) * 0.3;
     const sway = Math.sin(3 * a + 0.22 * k + 0.26 * clock) * 0.5 + Math.sin(7 * a - 0.3 * k - 0.33 * clock + 1.3) * 0.3 + Math.sin(12 * a + 0.17 * k + 0.42 * clock) * 0.2;
-    const rise = lit.on * 1.3 * Math.exp(-k / 5) * Math.exp(-((Math.max(0, Math.abs(a - lit.at) - lit.wide) / 0.13) ** 2));
+    const rise = lit.on * 0.9 * Math.exp(-k / 3) * Math.exp(-((Math.max(0, Math.abs(a - lit.at) - lit.wide) / 0.13) ** 2));
     return edge + step * (k + loose * sway + rise);
   }
   const point = (k, a) => { const r = far(k, a); return [x0 + r * Math.cos(a), y0 - r * Math.sin(a)]; };
@@ -82,7 +82,7 @@ export function createField(canvas, gauge, quiet) {
   let side = 1;
   function cut() {
     side = -side;
-    const off = side < 0 ? -(edge + step * between(1.5, 7)) : edge * between(-0.2, 0.5);
+    const off = side < 0 ? -(edge + step * between(0.7, 3.6)) : edge * between(-0.2, 0.5);
     const at = (s) => [x0 + off * UP + s * ACROSS, y0 + off * ACROSS - s * UP];
     const from = side < 0 ? Math.max((off * ACROSS + y0 - height) / UP, -(x0 + off * UP) / ACROSS) : Math.sqrt(Math.max(0, edge ** 2 - off ** 2));
     const top = (y0 + off * ACROSS) / UP;
@@ -157,8 +157,8 @@ export function createField(canvas, gauge, quiet) {
       const open = still.matches ? 1 : ease((clock - k * 0.06) / 1.4);
       if (open <= 0) break;
       const path = contour(k, open);
-      if (lit.on > 0.01 && ctx.createConicGradient) { ctx.strokeStyle = glow(lit.on * 0.9 * Math.exp(-k / 9)); ctx.stroke(path); }
-      const main = k % 5 === 0; // every fifth is heavier, as on a map
+      if (lit.on > 0.01 && ctx.createConicGradient) { ctx.strokeStyle = glow(lit.on * 0.9 * Math.exp(-k / 5)); ctx.stroke(path); }
+      const main = k % 4 === 0; // every fourth is heavier, as on a map
       ctx.strokeStyle = rgba(main ? [84, 112, 122] : [58, 76, 83], (main ? 0.95 : 0.8) * (1 - (0.55 * k) / count));
       ctx.stroke(path);
     }
@@ -181,7 +181,7 @@ export function createField(canvas, gauge, quiet) {
     }
     if (clock > 1.2) {
       lights = lights.map((l) => { l.age += dt; l.a += (l.way * l.speed * dt) / (edge + step * l.k); return l.a > Math.PI + 0.1 || l.a < -0.1 ? light() : l; });
-      while (lights.length < Math.min(10, count)) lights.push(light(true));
+      while (lights.length < Math.min(7, count)) lights.push(light(true));
       rest -= dt;
       if (rest < 0) { cuts.push(cut()); rest = between(2.2, 3.6); }
       for (const c of cuts) c.age += dt;
@@ -208,8 +208,8 @@ export function createField(canvas, gauge, quiet) {
     const its = box(gauge);
     const unit = its.width / 2160;
     [x0, y0] = [its.x + (CX + 80) * unit, its.y + (CY + 64) * unit];
-    step = Math.min(26, Math.max(14, 42 * unit));
-    edge = (R + 24) * unit + step;
+    step = Math.min(56, Math.max(24, 84 * unit));
+    edge = (R + 24) * unit + step * 0.65;
     count = Math.min(26, Math.ceil((Math.hypot(Math.max(x0, width - x0), y0) - edge) / step) + 2);
     hollows = quiet.map(box).filter((b) => b.width > 0).map(hollow);
     cuts = [];
