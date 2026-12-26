@@ -84,10 +84,10 @@ async function gather({ beats, places, members, founders }) {
   const cloud = createParticles($('particles'), { count, per, places, members, mark, groups: founders.length ? founders.map((f, i) => ({ dots: emblems[i], color: edgeOf(f.color) })) : [{ dots: mark, color: '#18d1ff' }] });
   $('founders').replaceChildren(...founders.map((f, i) => el('span', { text: f.name, vars: { ...cloud.spots[i], 'tint-text': readable(f.color) } })));
 
-  let middles = [];
+  let middles = []; // measured from the top of the section, which moves when something above it opens
   /** The shape for where the page is scrolled to: it changes on the way from one part of the story to the next. */
   function follow() {
-    const y = scrollY + innerHeight * (portrait.matches ? 0.72 : 0.5);
+    const y = innerHeight * (portrait.matches ? 0.72 : 0.5) - section.getBoundingClientRect().top;
     const i = middles.findLastIndex((m) => m <= y);
     const between = (a, b, t) => a + (b - a) * Math.min(1, Math.max(0, t));
     let shape;
@@ -98,7 +98,8 @@ async function gather({ beats, places, members, founders }) {
     section.classList.toggle('named', beats[0].shape === EMBLEMS && Math.abs(shape) < 0.3);
   }
   new ResizeObserver(() => {
-    middles = beats.map(({ node }) => { const r = node.getBoundingClientRect(); return r.top + scrollY + r.height / 2; });
+    const { top } = section.getBoundingClientRect();
+    middles = beats.map(({ node }) => { const r = node.getBoundingClientRect(); return r.top - top + r.height / 2; });
     cloud.resize();
     follow();
   }).observe(section);

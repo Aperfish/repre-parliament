@@ -8,13 +8,13 @@ const { notices, factions } = JSON.parse($('state').textContent);
 const seats = new Map(factions.flatMap((faction) => faction.members.map((member) => [member.id, { faction, member }])));
 const KINDS = { notice: '公告', community: '社区', update: '服务器' };
 const ORDER = Object.keys(KINDS);
-const FIRST = 7;
-const STEP = 12;
+const PER_PAGE = 7;
 const OFFICIAL = 'https://zenoxs.cn';
 
 let items = [];
 let kind = ''; // '' for everything
-let limit = FIRST;
+let rest = []; // what the pages hold: everything of this kind but the leading item
+let page = 0;
 let loaded = false;
 
 const out = (href) => ({ href, target: '_blank', rel: 'noopener' });
@@ -104,37 +104,92 @@ function moveMark() {
 }
 new ResizeObserver(moveMark).observe($('tabs'));
 
+/* The list is as high as its tallest page, so the buttons under it stay where they are. */
+let wide = 0;
+function measure() {
+  const list = $('feed');
+  let tall = 0;
+  if (rest.length > PER_PAGE) {
+    const rows = rest.map((item) => row(item, 0)); // in the list only while they are measured, which is never painted
+    list.append(...rows);
+    const heights = rows.map((li) => li.offsetHeight);
+    for (const li of rows) li.remove();
+    for (let i = 0; i < heights.length; i += PER_PAGE) tall = Math.max(tall, heights.slice(i, i + PER_PAGE).reduce((sum, h) => sum + h, 0));
+  }
+  list.style.setProperty('--tall', `${tall}px`);
+}
+new ResizeObserver(([{ contentRect: { width } }]) => { if (width !== wide) { wide = width; measure(); } }).observe($('feed'));
+
+const drawList = () => $('feed').replaceChildren(...rest.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(row));
 function draw() {
   const shown = items.filter((i) => !kind || i.kind === kind);
   // What the town itself announced comes first, then what its people posted, then the server's own news.
   const first = (!kind && ['notice', 'community'].map((k) => shown.find((i) => i.kind === k)).find(Boolean)) || shown[0];
-  const rest = shown.filter((i) => i !== first);
+  rest = shown.filter((i) => i !== first);
   $('lead').hidden = !first;
   $('lead').replaceChildren(...(first ? lead(first) : []));
-  $('feed').replaceChildren(...rest.slice(0, limit).map(row));
-  $('feed-more').hidden = rest.length <= limit;
-  $('feed-more').textContent = `再看 ${Math.min(STEP, rest.length - limit)} 条`;
+  drawList();
+  measure();
+  drawPager();
   $('feed-note').hidden = loaded && (shown.length > 0 || Boolean(kind));
   if (loaded) $('feed-note').textContent = '现在没有动态。';
 }
-async function choose(next) {
+/** Old content leaves, `redraw` puts the new one in place, and it follows from the other side; `way` is 1 for onward. */
+async function swap(nodes, redraw, way = 1) {
+  // A second change before the first is done cancels its movement; each draws what is chosen by then.
+  if (!still.matches) await Promise.all(nodes.map((node) => node.animate({ opacity: 0, transform: `translateX(${way * -12}px)` }, { duration: 110, easing: 'ease-in', fill: 'forwards' }).finished)).catch(() => {});
+  for (const node of nodes) node.style.setProperty('--from', `${way * 28}px`);
+  redraw();
+  for (const node of nodes) { for (const a of node.getAnimations()) a.cancel(); node.classList.add('seen'); }
+}
+function choose(next) {
   if (next === kind) return;
   kind = next;
-  limit = FIRST;
+  page = 0;
   for (const [k, tab] of tabs) tab.setAttribute('aria-pressed', k === kind);
   moveMark();
-  const body = [$('lead'), $('feed')];
-  if (!still.matches) await Promise.all(body.map((node) => node.animate({ opacity: 0, transform: 'translateX(-12px)' }, { duration: 110, easing: 'ease-in', fill: 'forwards' }).finished));
-  draw();
-  for (const node of body) { for (const a of node.getAnimations()) a.cancel(); node.classList.remove('swap'); }
-  requestAnimationFrame(() => body.forEach((node) => node.classList.add('swap', 'seen')));
+  swap([$('lead'), $('feed')], draw);
 }
-$('feed-more').addEventListener('click', () => {
-  const from = limit;
-  limit += STEP;
-  draw();
-  $('feed').children[from]?.querySelector('.line').focus({ preventScroll: true });
-});
+
+/* ---- Pages ---- */
+const pages = () => Math.ceil(rest.length / PER_PAGE);
+const arrow = (name, label, by) => el(`button.turn.${name}`, { type: 'button', 'aria-label': label, title: label, onclick: () => turn(page + by) });
+const [back, on] = [arrow('back', '上一页', -1), arrow('on', '下一页', 1)];
+const slots = el('div.slots');
+const here = el('i.here', { 'aria-hidden': 'true' });
+const where = el('p.where', { role: 'status' });
+$('pager').append(back, el('div.numbers', {}, here, slots), on, where);
+
+/** The pages offered: always as many, so the numbers keep their places. null is a gap. */
+function offered(count) {
+  const last = count - 1;
+  if (count <= 7) return Array.from({ length: count }, (_, n) => n);
+  if (page <= 3) return [0, 1, 2, 3, 4, null, last];
+  if (page >= last - 3) return [0, null, last - 4, last - 3, last - 2, last - 1, last];
+  return [0, null, page - 1, page, page + 1, null, last];
+}
+function drawPager() {
+  const list = offered(pages());
+  const held = slots.contains(document.activeElement);
+  $('pager').hidden = pages() < 2;
+  slots.replaceChildren(...list.map((n) => (n === null ? el('span', { 'aria-hidden': 'true', text: '…' })
+    : el('button', { type: 'button', 'aria-label': `第 ${n + 1} 页`, 'aria-current': n === page && 'page', text: n + 1, onclick: () => turn(n) }))));
+  if (held) slots.querySelector('[aria-current]')?.focus({ preventScroll: true });
+  here.style.setProperty('--slot', list.indexOf(page));
+  back.setAttribute('aria-disabled', page === 0);
+  on.setAttribute('aria-disabled', page >= pages() - 1);
+  where.textContent = `第 ${page + 1} 页，共 ${pages()} 页`;
+}
+function turn(next) {
+  if (next < 0 || next >= pages() || next === page) return;
+  const way = next > page ? 1 : -1;
+  page = next;
+  drawPager();
+  swap([$('feed')], drawList, way);
+  // Turned from below the first rows, as on a phone: the new page is read from its top.
+  const bar = document.querySelector('.bar').getBoundingClientRect().bottom;
+  if ($('feed').getBoundingClientRect().top < bar - 90) $('feed').scrollIntoView({ block: 'start', behavior: still.matches ? 'instant' : 'smooth' });
+}
 
 collect();
 draw();
