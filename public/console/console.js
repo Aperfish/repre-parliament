@@ -1,6 +1,7 @@
 import { drawChamber } from '../chamber.js';
 import { el, emblem, face, readable } from '../common.js';
 import { toSvg } from '../hemicycle.js';
+import { createClaims } from './claims.js';
 import { PALETTE } from './palette.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +23,7 @@ async function request(method, path, body) {
   const data = await res.json().catch(() => ({ error: `服务器返回了意外的内容（${res.status}）` }));
   if (res.status === 401 && path !== 'login') showGate(true);
   if (!res.ok) throw new Error(data.error);
-  if (data.state) { state = data.state; render(); }
+  if (data.state) { state = data.state; render(); claims.render(data.claims, state); }
   return data;
 }
 
@@ -326,5 +327,7 @@ $('open-password').addEventListener('click', () => openDialog('修改密码', [
     toast('密码已修改，请用新密码登录');
   },
 }));
+
+const claims = createClaims({ request, attempt, toast, openDialog, field, factionOptions });
 
 start();
