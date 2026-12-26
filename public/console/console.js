@@ -1,6 +1,7 @@
 import { drawChamber } from '../chamber.js';
 import { el, emblem, face, readable } from '../common.js';
 import { toSvg } from '../hemicycle.js';
+import { setupNames } from './names.js';
 import { PALETTE } from './palette.js';
 
 const $ = (id) => document.getElementById(id);
@@ -73,6 +74,7 @@ $('login').addEventListener('submit', async (e) => {
 $('logout').addEventListener('click', () => attempt(async () => { await request('POST', 'logout'); showGate(true); }));
 
 /* ---- Main view ---- */
+const names = setupNames({ request, attempt, toast, getState: () => state, editMember });
 const total = () => state.factions.reduce((n, f) => n + f.members.length, 0);
 const factionOptions = (selected) => state.factions.map((f) => el('option', { value: f.id, text: f.name, selected: f.id === selected }));
 
@@ -83,6 +85,7 @@ function render() {
   const select = $('add').factionId;
   select.replaceChildren(...factionOptions(select.value));
   renderBoard();
+  names.render();
 }
 function drawPreview(settings) {
   const { nrows = 0 } = drawChamber($('preview'), { ...state, settings }, { names: false });
@@ -191,6 +194,7 @@ const textarea = (name, value, rows, max) => { const t = el('textarea', { name, 
 function editMember(member, faction) {
   const icon = face(member, 48);
   const uuid = el('input', { name: 'uuid', value: member.uuid ?? '', autocomplete: 'off', spellcheck: 'false' });
+  const account = names.fields(member, uuid);
   const form = openDialog('编辑成员', [
     el('div.who', {}, icon, el('div.grow', {}, field('玩家 ID', el('input', { name: 'name', value: member.name, required: true, autocomplete: 'off', spellcheck: 'false' })))),
     el('div.row', {},
@@ -205,20 +209,24 @@ function editMember(member, faction) {
         button.disabled = true;
         const found = await attempt(() => request('GET', `lookup?name=${encodeURIComponent(form.name.value.trim())}`));
         button.disabled = false;
-        if (found?.player) uuid.value = found.player.uuid;
+        if (found?.player) { uuid.value = found.player.uuid; account.refresh(); }
         else if (found) toast('正版账号里没有这个 ID，可以手动填写 UUID。', { bad: true });
       } })),
+    ...account.nodes,
   ], {
     extra: el('button.btn.danger', { type: 'button', text: '删除', onclick: () => removeMember(member) }),
     onsave: (f) => {
       const data = Object.fromEntries(new FormData(f));
       const moved = data.factionId !== faction.id || Number(data.seat) !== faction.members.indexOf(member) + 1;
       return request('PATCH', `members/${member.id}`, {
-        name: data.name, title: data.title, bio: data.bio, uuid: data.uuid,
+        title: data.title, bio: data.bio, ...account.patch(),
+        // Left out when untouched, so that saving never undoes a rename found while the dialog was open.
+        ...(data.name !== member.name && { name: data.name }), ...(data.uuid !== (member.uuid ?? '') && { uuid: data.uuid }),
         ...(moved && { factionId: data.factionId, index: Number(data.seat) - 1 }),
       });
     },
   });
+  account.ready();
 }
 
 function editFaction(faction) {

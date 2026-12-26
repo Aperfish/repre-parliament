@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { FILL_STRATEGIES } from '../public/hemicycle.js';
+import { openFormerNames, planRenames } from './former-names.js';
 
 const SEED = new URL('./seed.json', import.meta.url);
 const BACKUPS_KEPT = 60;
@@ -71,6 +72,7 @@ export function openStore(dir) {
       title TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL
     );
   `);
+  const formerNames = openFormerNames(db);
 
   const statements = new Map();
   const sql = (query) => {
@@ -93,7 +95,7 @@ export function openStore(dir) {
   };
 
   const state = () => {
-    const members = sql('SELECT id, faction_id, name, uuid, title, bio FROM members ORDER BY position, rowid').all();
+    const members = formerNames.attach(sql('SELECT id, faction_id, name, uuid, title, bio FROM members ORDER BY position, rowid').all());
     return {
       settings: JSON.parse(getMeta('settings')),
       factions: sql('SELECT id, name, color, logo, description FROM factions ORDER BY position, rowid').all().map((f) => ({
@@ -144,6 +146,8 @@ export function openStore(dir) {
           /^[\w-]{1,40}$/.test(m.id ?? '') ? m.id : randomUUID(), id, name, uuidOf(m.uuid),
           text(m.title, '职务', 40), text(m.bio, '简介', 600), mi,
         );
+        // A file without former names (older exports) leaves the known ones alone.
+        if (uuidOf(m.uuid) && Array.isArray(m.formerNames)) formerNames.replace(uuidOf(m.uuid), m.formerNames.slice(0, 100).map(playerName));
       });
     });
     setMeta('settings', JSON.stringify(settings));
@@ -202,10 +206,13 @@ export function openStore(dir) {
     updateMember: (id, patch) => change(() => {
       const m = requireMember(id);
       const name = 'name' in patch ? playerName(patch.name) : m.name;
+      const uuid = 'uuid' in patch ? uuidOf(patch.uuid) : m.uuid;
       if (nameTaken(name, id)) fail(`“${name}”已经在席`);
+      if (Array.isArray(patch.forgetNames)) patch.forgetNames.forEach((old) => formerNames.remove(m.uuid ?? '', String(old)));
+      formerNames.note(m, { name, uuid });
       sql('UPDATE members SET name = ?, uuid = ?, title = ?, bio = ? WHERE id = ?').run(
         name,
-        'uuid' in patch ? uuidOf(patch.uuid) : m.uuid,
+        uuid,
         'title' in patch ? text(patch.title, '职务', 40) : m.title,
         'bio' in patch ? text(patch.bio, '简介', 600) : m.bio,
         id,
@@ -219,6 +226,23 @@ export function openStore(dir) {
         if (target !== m.faction_id) seat(m.faction_id, memberIds(m.faction_id));
       }
     }),
+    /** `current`: Map of UUID -> the name Mojang has now. Returns { renamed, blocked }, see planRenames. */
+    renameMembers(current) {
+      const plan = planRenames(sql('SELECT id, name, uuid FROM members ORDER BY position, rowid').all(), current);
+      if (plan.renamed.length) {
+        change(() => {
+          // Every old name is released first, so that two players can swap theirs.
+          for (const r of plan.renamed) sql('UPDATE members SET name = ? WHERE id = ?').run(`~${r.id}`, r.id);
+          for (const r of plan.renamed) {
+            sql('UPDATE members SET name = ? WHERE id = ?').run(r.to, r.id);
+            formerNames.note({ name: r.from, uuid: r.uuid }, { name: r.to, uuid: r.uuid });
+          }
+        });
+      }
+      return plan;
+    },
+    getNameReport: () => JSON.parse(getMeta('nameReport') ?? 'null'),
+    setNameReport: (report) => setMeta('nameReport', JSON.stringify(report)),
     /** Returns what restoreMember needs to undo the deletion. */
     removeMember: (id) => change(() => {
       const m = requireMember(id);

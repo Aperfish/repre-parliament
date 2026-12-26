@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAuth, MIN_PASSWORD } from './auth.js';
+import { createNameTracker } from './names.js';
 import { createAvatars, lookupPlayers } from './players.js';
 import { InputError, openStore } from './store.js';
 
@@ -31,10 +32,11 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createApp({ dataDir, secureCookie = true, production = true, fetch = globalThis.fetch }) {
+export function createApp({ dataDir, secureCookie = true, production = true, fetch = globalThis.fetch, nameOptions }) {
   const store = openStore(dataDir);
   const auth = createAuth(store);
   const avatar = createAvatars(join(dataDir, 'avatars'), { fetch });
+  const names = createNameTracker(store, { fetch, ...nameOptions });
   const logoDir = join(dataDir, 'logos');
 
   // Static files are listed once, so a request can only ever name a file that is really in public/.
@@ -147,6 +149,13 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'PUT import': async (req) => { store.importAll(await readJson(req, 2 * 1024 * 1024)); },
   };
 
+  // These answer without the state, so the page can ask for progress without redrawing the board.
+  const nameRoutes = {
+    'GET names': () => names.status(),
+    'POST names/check': () => { const now = Date.now(); names.check(); return { now, ...names.status() }; },
+    'GET names/profile': (url) => names.profile(url.searchParams.get('uuid')),
+  };
+
   const consoleApi = async (req, res, url, path) => {
     if (!['GET', 'HEAD'].includes(req.method)) {
       const origin = req.headers.origin;
@@ -177,6 +186,9 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       await auth.setPassword(String(next).slice(0, 200));
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
     }
+
+    const nameRoute = nameRoutes[`${req.method} ${path}`];
+    if (nameRoute) return sendJson(res, 200, await nameRoute(url));
 
     const [collection, id] = path.split('/');
     const handler = consoleRoutes[`${req.method} ${path}`] ?? (id && consoleRoutes[`${req.method} ${collection}/:id`]);
@@ -226,5 +238,5 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     });
   });
   server.requestTimeout = 30_000;
-  return { server, store, auth };
+  return { server, store, auth, names };
 }
