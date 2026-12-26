@@ -64,8 +64,8 @@ export function createFakeBlog({ site }) {
   return blog;
 }
 
-if (process.argv[2]) {
+if (import.meta.main) {
   const blog = createFakeBlog({ site: process.argv[3] ?? 'http://localhost:8103' });
   blog.addUser('banned', { disabled: true });
-  blog.server.listen(Number(process.argv[2]), '127.0.0.1', () => console.log(`fake blog on http://localhost:${process.argv[2]}`));
+  blog.server.listen(Number(process.argv[2] ?? 8104), '127.0.0.1', () => console.log(`fake blog on http://localhost:${blog.server.address().port}`));
 }
