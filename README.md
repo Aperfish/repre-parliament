@@ -28,6 +28,7 @@
 | 公告 | 管理台“动态”一栏 | 实时 |
 | 服务器更新 | `https://zenoxs.cn/updates`（解析网页，官网改版后可能要跟着改） | 1 小时 |
 | 社区 | `https://zenoxs.cn/api/community/posts`（公开接口，不用登录），只留名单里的人发的 | 15 分钟 |
+| 隐私协议、服务条款 | 博客首页里的 `#privacyContent`、`#termsContent`，点页脚的按钮在本站弹窗显示 | 12 小时 |
 | 小镇 | `https://zenoxs.cn/api/towns/recruitment`，按“排布与文字”里的“官网小镇名”找，留空就不显示这一屏 | 30 分钟 |
 
 官网接口里带有联系人的 QQ 号，程序不保存也不公开。
