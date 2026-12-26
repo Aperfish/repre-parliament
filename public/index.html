@@ -56,7 +56,6 @@
 <section class="chamber" id="chamber" aria-label="议会">
   <div class="hall" id="hall">
     <div class="floor">
-      <div class="gable" id="gable" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="arena">
         <div class="caption"><h1 id="title"></h1><p id="subtitle"></p></div>
         <div class="spread" id="spread">
@@ -65,6 +64,24 @@
           <div class="chart" id="chart" role="img"></div>
         </div>
         <div class="stage">
+          <svg class="outriggers" id="outriggers" viewBox="0 0 2160 1094" aria-hidden="true">
+            <defs>
+              <g id="shoulder">
+                <path class="rig-plate"" d="M-800 486H68L252 302H302L606 -2H744L916 -174V-940H851V-199L692 -40H584L280 264H224L40 448H-800Z"/>
+                <path class="rig-guide"" d="M-800 448H40L224 264H280L584 -40H692L851 -199V-940M-800 370H76L212 234H264M100 550V294M44 394H156"/>
+                <path d="M-800 486H68L252 302H302L606 -2H744L916 -174V-940"/>
+                <path class="rig-index"" d="M-800 505H68M154 372l90 -90M336 228L558 6"/>
+                <path class="rig-datum"" d="M88 394h24M100 382v24M252 302h50M606 -2h80"/>
+                <path class="rig-flag"" d="M48 485h20l62 -62H110ZM418 186l74 -74h-14l-74 74Z"/>
+                <path class="rig-scale"" d="M-2 1080a1082 1082 0 0 1 712 -1017"/>
+              </g>
+              <path id="sweep" d="M36 796a1082 1082 0 0 1 40 -120"/>
+            </defs>
+            <use href="#shoulder"/>
+            <use href="#shoulder" transform="translate(2160 0) scale(-1 1)"/>
+            <g class="sweep"><use href="#sweep"/></g>
+            <g transform="translate(2160 0) scale(-1 1)"><g class="sweep"><use href="#sweep"/></g></g>
+          </svg>
           <svg id="house" tabindex="-1" role="group" aria-label="议席，左右方向键切换"></svg>
           <svg id="gauge" aria-hidden="true"></svg>
           <p class="empty" id="empty" hidden>还没有成员，请在管理台添加。</p>

@@ -47,7 +47,7 @@ function highlight() {
   const seat = chamber.seats.find((s) => s.member === current);
   gauge?.point(seat);
   const shown = focus ?? seat?.faction;
-  $('gable').style.setProperty('--glow', shown ? edgeOf(shown.color) : 'var(--signal)');
+  $('outriggers').style.setProperty('--glow', shown ? edgeOf(shown.color) : 'var(--signal)');
   for (const node of document.querySelectorAll('[data-faction]')) node.classList.toggle('dim', Boolean(focus) && node.dataset.faction !== focus.id);
   for (const row of document.querySelectorAll('.person')) row.classList.toggle('on', row.dataset.id === current?.id);
 }
