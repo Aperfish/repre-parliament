@@ -173,8 +173,12 @@ h1 i { display: block; font-style: normal; animation: rise .8s calc(var(--late) 
 .half, .needle { transform-origin: 1000px 1016px; }
 .half.covered text { opacity: 0; }
 .needle { fill: var(--signal); opacity: 0; transition: transform .52s var(--ease), opacity .18s; }
-.frame { fill: none; stroke: var(--signal); stroke-width: 4; opacity: 0; transition: transform .3s var(--ease), opacity .18s; }
-.pointing :is(.needle, .frame) { opacity: 1; }
+/* Keep the moving frame on its own layer so the names above it stay rasterized at the same scale. */
+.frame {
+  pointer-events: none; fill: none; stroke: var(--signal); stroke-width: 4; opacity: 0;
+  will-change: transform; transition: transform .3s var(--ease), opacity .18s;
+}
+.needle.pointing, .frame.pointing { opacity: 1; }
 
 /* The house takes its seats from left to right; the arc around it is drawn along with them. */
 .booting .seat { animation: fade .3s calc(var(--late) + var(--at) * .75s) both; }

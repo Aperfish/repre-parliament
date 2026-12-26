@@ -17,7 +17,7 @@
 .town h2.seen i { transition: transform .9s calc(var(--i) * 80ms) var(--ease); }
 .status { width: max-content; margin-bottom: 18px; padding: 3px 14px; border: 1px solid #5a6a70; color: var(--paper); }
 .status.open { border-color: var(--ok); background: var(--ok); color: var(--ink); font-weight: 600; }
-.origin { margin-top: 20px; font-size: 18px; }
+.origin { margin-top: 20px; font-size: clamp(16px, 4.3vw, 18px); text-wrap: balance; }
 .origin b { font-weight: 600; color: var(--tint-text); }
 .origin + .btn { margin-top: 20px; }
 .town h3 { font-size: clamp(30px, 3.4vw, 54px); line-height: 1.15; }
@@ -68,6 +68,8 @@
   .orbit { position: sticky; z-index: 1; top: var(--bar); height: 42svh; background: var(--ink); border-bottom: 1px solid var(--rule); }
   .founders span { font-size: 14px; margin-top: -6px; }
   .beat { min-height: 62svh; padding: 48px var(--side); }
+  /* Fit the opening and its founders between the sticky graphic and navigation. */
+  .beat:first-child { min-height: calc(58svh - var(--bar) - var(--foot, 0px) - 8px); padding-block: 18px; }
 }
 @media (max-width: 760px) {
   .town .btn { min-height: 50px; }

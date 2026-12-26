@@ -42,14 +42,16 @@ export function drawGauge(root, house, chamber, factions, majority) {
   const radius = Math.min(pitch / 2, 170) * 1.06 * Number(house.style.getPropertyValue('--scale')) + 9;
   const arm = radius * 0.5;
   const corner = (x, y) => `M${x * radius} ${y * (radius - arm)}V${y * radius}H${x * (radius - arm)}`;
-  const frame = svg('g', { class: 'frame' }, svg('path', { d: corner(-1, -1) + corner(1, -1) + corner(1, 1) + corner(-1, 1) }));
-  root.replaceChildren(...parts, needle, frame);
-  root.classList.remove('pointing');
+  // Keep the moving corners behind every seat and its name, above the sectors.
+  const frame = svg('path', { class: 'frame', 'aria-hidden': 'true', d: corner(-1, -1) + corner(1, -1) + corner(1, 1) + corner(-1, 1) });
+  seats[0].node.before(frame);
+  root.replaceChildren(...parts, needle);
 
   return {
     /** Moves the needle and the frame to a seat, or puts them away. */
     point(seat) {
-      root.classList.toggle('pointing', Boolean(seat));
+      needle.classList.toggle('pointing', Boolean(seat));
+      frame.classList.toggle('pointing', Boolean(seat));
       if (!seat) return;
       const turn = degrees(Math.atan2(CY - seat.cy, seat.cx - CX));
       needle.style.transform = `rotate(${turn.toFixed(2)}deg)`;
