@@ -3,6 +3,7 @@ import { el, emblem, face, readable } from '../common.js';
 import { toSvg } from '../hemicycle.js';
 import { createClaims } from './claims.js';
 import { setupNames } from './names.js';
+import { setupNotices } from './notices.js';
 import { PALETTE } from './palette.js';
 
 const $ = (id) => document.getElementById(id);
@@ -87,6 +88,7 @@ function render() {
   select.replaceChildren(...factionOptions(select.value));
   renderBoard();
   names.render();
+  notices.render();
 }
 function drawPreview(settings) {
   const { nrows = 0 } = drawChamber($('preview'), { ...state, settings }, { names: false });
@@ -290,7 +292,8 @@ $('open-settings').addEventListener('click', () => {
       field('标题', el('input', { name: 'title', value: s.title, maxlength: 24, required: true })),
       field('副标题', el('input', { name: 'subtitle', value: s.subtitle, maxlength: 60 })),
       field('官网档案链接', el('input', { name: 'profileUrl', value: s.profileUrl, required: true, spellcheck: 'false' }), '{id} 会换成玩家 ID。'),
-      field('左上角徽标链接', el('input', { name: 'homeUrl', value: s.homeUrl, spellcheck: 'false' }))),
+      field('左上角徽标链接', el('input', { name: 'homeUrl', value: s.homeUrl, spellcheck: 'false' })),
+      field('官网小镇名', el('input', { name: 'town', value: s.town, maxlength: 24 }), '小镇介绍按这个名字从官网取，不用写『』。留空就不显示小镇介绍。')),
   ], { aside: true, onsave: (f) => request('PATCH', 'settings', read(f)) });
   form.addEventListener('input', () => drawPreview({ ...state.settings, ...read(form) }));
 });
@@ -337,5 +340,6 @@ $('open-password').addEventListener('click', () => openDialog('修改密码', [
 }));
 
 const claims = createClaims({ request, attempt, toast, openDialog, field, factionOptions });
+const notices = setupNotices({ request, attempt, toast, openDialog, field, getState: () => state });
 
 start();

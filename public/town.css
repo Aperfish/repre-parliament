@@ -1,0 +1,72 @@
+/* 小镇: the cloud of dots stays in view while the story passes. */
+.town { position: relative; z-index: 3; background: var(--ink); }
+.town::before { content: ''; position: absolute; inset: calc(1px - var(--cut)) 0 auto; height: var(--cut); background: var(--ink); clip-path: polygon(0 0, 100% 100%, 0 100%); pointer-events: none; }
+.orbit { position: relative; }
+#particles { display: block; width: 100%; height: 100%; }
+.founders { position: absolute; left: 50%; top: 50%; width: var(--square, 100%); height: var(--square, 100%); translate: -50% -50%; pointer-events: none; }
+.founders span { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100% + 14px); translate: -50% 0; color: var(--tint-text); font: 700 17px/1.2 var(--title); white-space: nowrap; opacity: 0; transition: opacity .3s; }
+.named .founders span { opacity: 1; }
+
+.beat { display: grid; align-items: center; }
+.beat > div { min-width: 0; }
+.town h2 { display: flex; flex-wrap: wrap; font-size: clamp(56px, 8.4vw, 148px); line-height: 1.08; }
+.town h2 span { overflow: hidden; }
+.town h2 i { display: block; font-style: normal; color: var(--tint); }
+.motion .town h2.reveal { opacity: 1; transform: none; }
+.motion .town h2.reveal:not(.seen) i { transform: translateY(105%); }
+.town h2.seen i { transition: transform .9s calc(var(--i) * 80ms) var(--ease); }
+.status { width: max-content; margin-bottom: 18px; padding: 3px 14px; border: 1px solid #5a6a70; color: var(--paper); }
+.status.open { border-color: var(--ok); background: var(--ok); color: var(--ink); font-weight: 600; }
+.origin { margin-top: 20px; font-size: 18px; }
+.origin b { font-weight: 600; color: var(--tint-text); }
+.origin + .btn { margin-top: 20px; }
+.town h3 { font-size: clamp(30px, 3.4vw, 54px); line-height: 1.15; }
+.intro { margin-top: 24px; max-width: 34em; color: var(--paper); font-size: clamp(17px, 1.3vw, 21px); line-height: 1.85; }
+
+.town dl { margin: 26px 0 0; display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--rule); }
+.town dl > div { min-width: 0; padding: 20px 20px 22px 0; border-bottom: 1px solid var(--rule); }
+.town .members, .town .members ~ :last-child:nth-child(even) { grid-column: 1 / -1; }
+.town dt { font-size: 15px; }
+.town dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 6px 0 0; }
+.town dd strong { font: 500 clamp(40px, 3.6vw, 58px)/1 var(--number); color: var(--paper); }
+.town .members strong { font-size: clamp(64px, 6.6vw, 112px); }
+.town .members dd span { font: 500 28px/1 var(--number); }
+.meter { display: block; height: 6px; margin-top: 16px; background: var(--rule); overflow: hidden; }
+.meter::after { content: ''; display: block; height: 100%; background: var(--signal); transform: scaleX(var(--part)); transform-origin: 0 0; }
+.motion .reveal:not(.seen) .meter::after { transform: scaleX(0); }
+.motion .seen .meter::after { transition: transform 1s .15s var(--ease); }
+.leader { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; color: var(--paper); font-weight: 600; font-size: 19px; text-decoration: none; }
+.leader:hover { color: var(--signal); }
+
+.wanted { margin-top: 20px; max-width: 34em; color: var(--paper); font-size: 18px; line-height: 1.8; white-space: pre-line; }
+.town .actions { margin-top: 28px; }
+.town .actions .btn { min-height: 54px; padding-inline: 34px; font-size: 17px; }
+.source { margin-top: 30px; font-size: 14px; }
+
+.foot { position: relative; z-index: 3; display: grid; grid-template-columns: auto 1fr; gap: 16px 60px; align-items: center; padding: 44px var(--side) 48px; border-top: 1px solid var(--rule); background: var(--ink); font-size: 14px; }
+.foot img { display: block; height: auto; }
+.foot nav { justify-self: end; display: flex; flex-wrap: wrap; gap: 0 28px; }
+.foot a { display: inline-grid; align-items: center; min-height: 44px; color: var(--paper); text-decoration: none; }
+.foot a:hover { color: var(--signal); }
+.foot p { grid-column: 1 / -1; }
+
+@media (min-width: 1100px) and (min-height: 640px) {
+  .town { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: none; padding: 0 var(--side) 0 0; }
+  .orbit { position: sticky; top: var(--bar); height: calc(100svh - var(--bar)); }
+  .beat { min-height: 92svh; padding: 60px 0; }
+  .beat:last-child { min-height: 100svh; }
+}
+@media (max-width: 1099px), (max-height: 639px) {
+  .orbit { position: sticky; z-index: 1; top: var(--bar); height: 42svh; background: var(--ink); border-bottom: 1px solid var(--rule); }
+  .founders span { font-size: 14px; margin-top: -6px; }
+  .beat { min-height: 62svh; padding: 48px var(--side); }
+}
+@media (max-width: 760px) {
+  .town .btn { min-height: 50px; }
+  .foot { grid-template-columns: 1fr; }
+  .foot nav { justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motion .town h2.reveal:not(.seen) i, .motion .reveal:not(.seen) .meter::after { transform: none; }
+  .motion .reveal:not(.seen) .meter::after { transform: scaleX(var(--part)); }
+}

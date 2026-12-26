@@ -39,6 +39,7 @@ const integer = (value, min, max, label) => {
   return Number.isInteger(n) && n >= min && n <= max ? n : fail(`${label}应为 ${min} 到 ${max} 的整数`);
 };
 
+const DEFAULT_TOWN = '千年科技';
 const SETTINGS = {
   title: (v) => text(v, '标题', 24, { required: true }),
   subtitle: (v) => text(v, '副标题', 60),
@@ -47,6 +48,8 @@ const SETTINGS = {
     const s = httpUrl(v, '官网档案链接');
     return s.includes('{id}') ? s : fail('官网档案链接需要包含 {id}');
   },
+  // Older exports know nothing of it; an empty one hides the town.
+  town: (v) => text(v ?? DEFAULT_TOWN, '官网小镇名', 24),
   minRows: (v) => integer(v, 0, 30, '最少行数'),
   strategy: (v) => (FILL_STRATEGIES.includes(v) ? v : fail('未知的填充方式')),
   seatScale: (v) => (Number(v) >= 0.3 && Number(v) <= 1 ? Number(v) : fail('席位大小应在 0.3 到 1 之间')),
@@ -71,6 +74,9 @@ export function openStore(dir) {
       id TEXT PRIMARY KEY, faction_id TEXT NOT NULL REFERENCES factions(id),
       name TEXT NOT NULL COLLATE NOCASE UNIQUE, uuid TEXT,
       title TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS notices (
+      id TEXT PRIMARY KEY, day TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT ''
     );
   `);
   const formerNames = openFormerNames(db);
@@ -99,7 +105,8 @@ export function openStore(dir) {
   const state = () => {
     const members = formerNames.attach(sql('SELECT id, faction_id, name, uuid, title, bio FROM members ORDER BY position, rowid').all());
     return {
-      settings: JSON.parse(getMeta('settings')),
+      settings: { town: DEFAULT_TOWN, ...JSON.parse(getMeta('settings')) },
+      notices: sql('SELECT id, day, title, body, link FROM notices ORDER BY day DESC, rowid DESC').all().map((n) => ({ ...n })),
       factions: sql('SELECT id, name, color, logo, description FROM factions ORDER BY position, rowid').all().map((f) => ({
         ...f,
         members: members.filter((m) => m.faction_id === f.id).map(({ faction_id, ...m }) => ({ ...m })),
@@ -129,6 +136,12 @@ export function openStore(dir) {
   const seat = (factionId, ids) => ids.forEach((id, i) => sql('UPDATE members SET faction_id = ?, position = ? WHERE id = ?').run(factionId, i, id));
   const nameTaken = (name, exceptId = '') => sql('SELECT id FROM members WHERE name = ? AND id <> ?').get(name, exceptId);
 
+  const noticeOf = (n) => ({
+    day: /^\d{4}-\d\d-\d\d$/.test(n.day ?? '') && !Number.isNaN(Date.parse(n.day)) ? n.day : fail('日期不正确'),
+    title: text(n.title, '标题', 80, { required: true }), body: text(n.body, '正文', 2000), link: httpUrl(n.link, '链接'),
+  });
+  const insertNotice = (id, n) => sql('INSERT INTO notices VALUES (?, ?, ?, ?, ?)').run(id, n.day, n.title, n.body, n.link);
+
   const replaceAll = (data) => {
     const factions = Array.isArray(data?.factions) ? data.factions : fail('文件里没有派系数据');
     if (factions.length > 60) fail('派系数量过多');
@@ -153,6 +166,17 @@ export function openStore(dir) {
       });
     });
     setMeta('settings', JSON.stringify(settings));
+    // As with former names: a file from before there were notices leaves them alone.
+    if (Array.isArray(data.notices)) {
+      if (data.notices.length > 1000) fail('公告数量过多');
+      db.exec('DELETE FROM notices');
+      const ids = new Set();
+      for (const n of data.notices.toReversed()) {
+        const id = /^[\w-]{1,40}$/.test(n?.id ?? '') && !ids.has(n.id) ? n.id : randomUUID();
+        ids.add(id);
+        insertNotice(id, noticeOf(n ?? {}));
+      }
+    }
   };
 
   if (!getMeta('settings')) {
@@ -296,10 +320,27 @@ export function openStore(dir) {
       sql('DELETE FROM factions WHERE id = ?').run(id);
     }),
     updateSettings: (patch) => change(() => {
-      const settings = JSON.parse(getMeta('settings'));
+      const settings = state().settings;
       for (const [key, parse] of Object.entries(SETTINGS)) if (key in patch) settings[key] = parse(patch[key]);
       setMeta('settings', JSON.stringify(settings));
     }),
     importAll: (data) => change(() => replaceAll(data)),
+
+    addNotice: (n) => change(() => { const id = randomUUID(); insertNotice(id, noticeOf(n)); return id; }),
+    updateNotice: (id, patch) => change(() => {
+      const known = sql('SELECT * FROM notices WHERE id = ?').get(id) ?? fail('这条公告已不存在，请刷新页面');
+      const n = noticeOf({ ...known, ...patch });
+      sql('UPDATE notices SET day = ?, title = ?, body = ?, link = ? WHERE id = ?').run(n.day, n.title, n.body, n.link, id);
+    }),
+    /** Returns the notice, so that the deletion can be undone by adding it again. */
+    removeNotice: (id) => change(() => {
+      const { id: gone, ...n } = sql('SELECT * FROM notices WHERE id = ?').get(id) ?? fail('这条公告已不存在，请刷新页面');
+      sql('DELETE FROM notices WHERE id = ?').run(gone);
+      return n;
+    }),
+
+    /** What feed.js last fetched. Not an edit: it neither makes a backup nor counts as a change. */
+    getFeed: (key) => JSON.parse(getMeta(`feed:${key}`) ?? 'null'),
+    setFeed: (key, value) => setMeta(`feed:${key}`, JSON.stringify(value)),
   };
 }

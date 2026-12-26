@@ -1,5 +1,7 @@
 import { drawChamber, initial, pixelsPerUnit } from './chamber.js';
 import { edgeOf, el, emblem, face, profileUrl, readable, store } from './common.js';
+import { drawGauge } from './gauge.js';
+import { countUp, untilOpen } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const { settings, factions } = JSON.parse($('state').textContent);
@@ -11,6 +13,7 @@ const tip = $('tip');
 const touch = matchMedia('(hover: none)');
 
 let chamber = { seats: [] };
+let gauge = null;
 let namesOn = store.get('repre-names') !== '0';
 let facesOn = store.get('repre-faces') === '1';
 let zoom = 0;
@@ -18,11 +21,15 @@ let picked = null; // faction whose card is pressed
 let hovered = null; // faction under the pointer
 let query = '';
 let current = null; // member in the dossier
+const majority = Math.floor(total / 2) + 1;
 
 /* ---- Fixed text ---- */
-$('title').textContent = settings.title;
+const late = untilOpen();
+document.documentElement.style.setProperty('--late', `${late}ms`);
+$('title').setAttribute('aria-label', settings.title);
+$('title').append(...[...settings.title].map((char, i) => el('span', { 'aria-hidden': 'true', vars: { i } }, el('i', { text: char }))));
 $('subtitle').textContent = settings.subtitle;
-if (settings.homeUrl) { $('home').href = settings.homeUrl; $('leave').href = settings.homeUrl; } else $('leave').hidden = true;
+if (settings.homeUrl) { $('home').href = settings.homeUrl; $('foot-home').href = settings.homeUrl; $('foot-home').hidden = false; }
 $('empty').hidden = total > 0;
 
 /* ---- Highlighting ---- */
@@ -37,6 +44,7 @@ function highlight() {
   }
   for (const [id, nodes] of chamber.backs ?? []) for (const node of nodes) node.classList.toggle('lit', id === focus?.id);
   svg.classList.toggle('focused', Boolean(focus));
+  gauge?.point(chamber.seats.find((s) => s.member === current));
   for (const node of document.querySelectorAll('[data-faction]')) node.classList.toggle('dim', Boolean(focus) && node.dataset.faction !== focus.id);
   for (const row of document.querySelectorAll('.person')) row.classList.toggle('on', row.dataset.id === current?.id);
 }
@@ -48,33 +56,31 @@ const tint = (faction) => ({ tint: faction.color, edge: edgeOf(faction.color), '
 const crest = (faction) => (faction.logo ? emblem(faction) : el('span.roundel', { 'aria-hidden': 'true', text: initial(faction) }));
 
 /* ---- Current seat ---- */
-const heading = (...words) => el('h2', {}, ...words.map((text) => el('span', { text })));
+const heading = () => el('h2', { text: '当前席位' });
 function showDossier() {
   const seat = everyone.find((s) => s.member === current);
   if (!seat) {
-    dossier.replaceChildren(heading('当前', '席位'), el('.slip', {},
-      el('.portrait', {}, el('img.blank', { src: '/img/seal.svg', alt: '', width: 118, height: 116 })),
-      el('p.band', { text: '未选席位' }),
-      el('.details', {}, el('p.hint', { text: total ? (touch.matches ? '点一个席位看档案' : '指向一个席位看档案') : '议院里还没有成员' }))));
+    dossier.replaceChildren(heading(), el('.slip.none', {},
+      el('img.blank', { src: '/img/seal.svg', alt: '', width: 118, height: 116 }),
+      el('p.hint', { text: total ? (touch.matches ? '点一个席位看档案' : '指向一个席位看档案') : '议院里还没有成员' })));
     return;
   }
   const { member, faction } = seat;
   const former = formerNames(member);
-  const slip = el(member.bio ? '.slip.wordy' : '.slip', { vars: tint(faction) },
-    el('.portrait', {},
-      el('button.clear', { type: 'button', 'aria-label': '取消选择', title: '取消选择', onclick: () => select(null) }),
-      face(member, 96)),
-    el(member.name.length > 16 ? 'p.band.id.long' : 'p.band.id', { text: member.name }),
+  const number = chamber.seats.findIndex((s) => s.member === member) + 1;
+  dossier.replaceChildren(heading(), el(member.bio ? '.slip.wordy' : '.slip', { vars: tint(faction) },
+    el('button.clear', { type: 'button', 'aria-label': '取消选择', title: '取消选择', onclick: () => select(null) }),
+    el('.portrait', {}, face(member, 96), number > 0 && el('p.number', {}, el('strong', { text: number }), el('span', { text: `第 ${number} 席，共 ${total} 席` }))),
+    el(member.name.length > 14 ? 'p.id.long' : 'p.id', {}, el('span', { text: member.name })),
+    el('p.party', {}, crest(faction), el('span', { text: faction.name }), member.title && el('span.office', { text: member.title })),
     el('.details.scroll', {},
-      el('p.party', {}, crest(faction), el('span', { text: faction.name }), member.title && el('span.office', { text: member.title })),
       member.claimed === true && el('p.claimed', { text: '本人已认领' }),
       former.length > 0 && el('p.former', {}, '曾用名 ', el('span', { text: former.join('、') })),
       member.bio && el('p.bio', { text: member.bio })),
     el('.actions', {},
-      el('button.btn', { type: 'button', 'aria-label': '上一席', title: '上一席', text: '‹', onclick: () => step(-1) }),
-      el('a.btn.go', { href: profileUrl(settings, member.name), target: '_blank', rel: 'noopener', text: '查看官网档案' }),
-      el('button.btn', { type: 'button', 'aria-label': '下一席', title: '下一席', text: '›', onclick: () => step(1) })));
-  dossier.replaceChildren(heading('当前', '席位'), slip);
+      el('button.btn.prev', { type: 'button', 'aria-label': '上一席', title: '上一席', onclick: () => step(-1) }),
+      el('a.btn.primary', { href: profileUrl(settings, member.name), target: '_blank', rel: 'noopener', text: '查看官网档案' }),
+      el('button.btn.next', { type: 'button', 'aria-label': '下一席', title: '下一席', onclick: () => step(1) }))));
 }
 function select(member) {
   if (member === current) return;
@@ -90,7 +96,7 @@ const step = (by) => select(neighbour(current, by).member);
 /* ---- The house ---- */
 const seatOf = (node) => { const a = node?.closest?.('.seat'); return a && chamber.seats.find((s) => s.node === a); };
 function showTip({ node, member, faction }) {
-  tip.style.setProperty('--tint-text', readable(faction.color));
+  tip.style.setProperty('--tint', faction.color);
   tip.replaceChildren(el('strong', { text: member.name }), el('span', { text: faction.name }));
   tip.hidden = false;
   const s = node.querySelector('.ring').getBoundingClientRect();
@@ -135,6 +141,7 @@ function draw() {
   const focused = seatOf(document.activeElement)?.member;
   zoom = pixelsPerUnit(svg);
   chamber = drawChamber(svg, { settings, factions }, { names: namesOn, faces: facesOn, zoom });
+  gauge = drawGauge($('gauge'), svg, chamber, factions, majority);
   $('toggle-names').hidden = !chamber.namesFit;
   $('toggle-faces').hidden = !total;
   tip.hidden = true;
@@ -160,10 +167,9 @@ for (const [button, read, write, key] of [
 }
 
 /* ---- Spread of seats ---- */
-const majority = Math.floor(total / 2) + 1;
 $('spread').hidden = total < 2;
-$('total').textContent = total;
-$('majority').textContent = majority;
+countUp($('total'), total, { delay: late && late + 200 });
+countUp($('majority'), majority, { delay: late && late + 200 });
 {
   const largest = Math.max(0, ...factions.map((f) => f.members.length));
   const span = Math.max(majority, largest) * 1.1;
@@ -177,16 +183,14 @@ $('majority').textContent = majority;
 }
 
 /* ---- Factions ---- */
-const cards = new Map(factions.map((f) => [f, el('button.card', {
-  type: 'button', 'aria-pressed': 'false', 'data-faction': f.id, title: f.name, vars: tint(f), ...hoverable(f),
+const cards = new Map(factions.map((f, i) => [f, el('button.cell', {
+  type: 'button', 'aria-pressed': 'false', 'data-faction': f.id, title: f.name, vars: { ...tint(f), i: Math.min(i, 5) }, ...hoverable(f),
   onclick: () => show({ faction: picked === f ? null : f }),
-}, el('span.name', { text: f.name }), crest(f), el('span.count', { text: `${f.members.length}个席位` }))]));
+}, crest(f), el('span.name', { text: f.name }), el('span.count', {}, el('strong', { text: f.members.length }), '席'))]));
 $('factions').append(...cards.values());
 $('factions').hidden = !factions.length;
 $('factions').style.setProperty('--n', factions.length);
-$('factions').style.setProperty('--half', Math.ceil(factions.length / 2));
 document.body.classList.toggle('many', factions.length > 7);
-document.body.classList.toggle('crowded', factions.length > 14);
 
 /** The roster lists one faction, or the matches of a search, or everyone: choosing one drops the other. */
 function show({ faction = null, text = '' } = {}) {
@@ -199,9 +203,10 @@ function show({ faction = null, text = '' } = {}) {
 }
 
 /* ---- Roster ---- */
-function person({ member, faction }) {
+const FOLD = 8;
+function person({ member, faction }, i) {
   const old = query && !has(member.name) && formerNames(member).find(has);
-  return el('li', {}, el('a.person', {
+  return el('li', { vars: { i: Math.min(i, 5) } }, el('a.person', {
     href: profileUrl(settings, member.name), target: '_blank', rel: 'noopener', 'data-id': member.id, vars: tint(faction),
     onmouseenter: () => { if (!touch.matches) select(member); },
   },
@@ -220,7 +225,16 @@ function renderList() {
     query && !found.length && el('p.none', { text: '没有这个 ID，换个写法试试。' }),
   ].filter(Boolean));
   $('list').scrollTop = 0;
+  // On phones the page itself scrolls, so a long list starts folded.
+  $('roster').classList.toggle('folded', found.length > FOLD);
+  $('roster-more').hidden = found.length <= FOLD;
+  $('roster-more').textContent = `展开全部 ${found.length} 人`;
 }
+$('roster-more').addEventListener('click', () => {
+  $('roster').classList.remove('folded');
+  $('roster-more').hidden = true;
+  $('list').querySelectorAll('.person')[FOLD].focus({ preventScroll: true });
+});
 $('search').addEventListener('input', (e) => show({ text: e.target.value }));
 addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || $('guide').matches(':popover-open')) return;
@@ -230,9 +244,14 @@ addEventListener('keydown', (e) => {
 /* ---- Start ---- */
 showDossier();
 renderList();
-svg.classList.add('booting');
+// Labels are measured with the real font, so the house waits for it, but not for long.
+const font = document.fonts.load('17px Oxanium');
+await Promise.race([font, new Promise((resolve) => { setTimeout(resolve, 700); })]);
+const stage = svg.parentElement;
+stage.style.setProperty('--late', `${untilOpen()}ms`); // time has passed since the title was set
+stage.classList.add('booting');
 draw();
-setTimeout(() => svg.classList.remove('booting'), 1300);
-document.fonts.load('17px Oxanium').then(() => { if (namesOn) draw(); }); // labels are measured with the real font
+setTimeout(() => stage.classList.remove('booting'), 1500 + untilOpen());
+font.then(() => { if (namesOn) draw(); }, () => {});
 new ResizeObserver(() => { if (Math.abs(pixelsPerUnit(svg) / zoom - 1) > 0.01) draw(); }).observe(svg);
 addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });

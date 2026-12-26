@@ -7,6 +7,9 @@ import { createServer, request } from 'node:http';
 const ANONYMOUS = { metadata: { name: 'anonymousUser', labels: { 'halo.run/hidden-user': 'true' }, creationTimestamp: '2026-01-01T00:00:00Z' }, spec: { disabled: true, displayName: 'Anonymous User' } };
 const AVATAR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#e87d98" d="M0 0h8v8H0z"/><path fill="#fff" d="M2 2h1v2H2zM5 2h1v2H5zM2 5h4v1H2z"/></svg>';
 
+const RSS = `<rss><channel>${[['Fri, 4 Dec 2026 20:33:02 GMT', '星趴技能动画生成器', '选择透明 PNG 立绘，套用圆角胖星、波点、金星和剪影入场。'], ['Wed, 11 Nov 2026 02:00:00 GMT', '计分板工作台', '按赛程样式制作比赛图片。']]
+  .map(([date, title, text], i) => `<item><title><![CDATA[${title}]]></title><link>http://localhost:8106/archives/${i}</link><description><![CDATA[${text}]]></description><pubDate>${date}</pubDate></item>`).join('')}</channel></rss>`;
+
 export function createFakeBlog({ site }) {
   const sessions = new Map(); // id -> { user?, redirect? }
   const seen = []; // what Halo itself received
@@ -40,6 +43,7 @@ export function createFakeBlog({ site }) {
       }
       return reply(200, headers, JSON.stringify({ user: users.get(sessions.get(cookies.SESSION)?.user) ?? ANONYMOUS, roles: [] }));
     }
+    if (url.pathname === '/rss.xml') return reply(200, { 'Content-Type': 'application/xml' }, RSS);
     if (url.pathname.startsWith('/upload/')) return reply(200, { 'Content-Type': 'image/svg+xml' }, AVATAR);
     if (url.pathname === '/login' || url.pathname === '/signup') {
       const id = sessions.has(cookies.SESSION) ? cookies.SESSION : randomUUID();

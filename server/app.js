@@ -6,6 +6,7 @@ import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAccounts } from './accounts.js';
 import { createAuth, MIN_PASSWORD } from './auth.js';
+import { createFeed } from './feed.js';
 import { createNameTracker } from './names.js';
 import { createAvatars, lookupPlayers } from './players.js';
 import { InputError, openStore } from './store.js';
@@ -38,6 +39,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
   const auth = createAuth(store);
   const avatar = createAvatars(join(dataDir, 'avatars'), { fetch });
   const names = createNameTracker(store, { fetch, ...nameOptions });
+  const feed = createFeed({ store, fetch, blogUrl: accountConfig.blogUrls?.[0] });
   const logoDir = join(dataDir, 'logos');
 
   // Static files are listed once, so a request can only ever name a file that is really in public/.
@@ -157,6 +159,9 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'PUT logos/:id': async (req, url, id) => { await saveLogo(req, id); },
     'DELETE logos/:id': (req, url, id) => { store.setLogo(id, null); },
     'PATCH settings': async (req) => { store.updateSettings(await readJson(req)); },
+    'POST notices': async (req) => ({ id: store.addNotice(await readJson(req)) }),
+    'PATCH notices/:id': async (req, url, id) => { store.updateNotice(id, await readJson(req)); },
+    'DELETE notices/:id': (req, url, id) => ({ removed: store.removeNotice(id) }),
     'PUT import': async (req) => { store.importAll(await readJson(req, 2 * 1024 * 1024)); },
     ...accounts.consoleRoutes,
   };
@@ -224,6 +229,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       });
     }
     if (path === '/api/parliament') return sendJson(res, 200, { ...houseState(), updatedAt: store.updatedAt() }, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+    if (path === '/api/feed') return sendJson(res, 200, await feed(), { 'Cache-Control': 'public, max-age=120' });
     if (path === '/healthz') { store.updatedAt(); return send(res, 200, 'ok', { 'Content-Type': 'text/plain' }); }
 
     const icon = path.match(/^\/avatar\/([0-9a-f]{32})\.png$/);
