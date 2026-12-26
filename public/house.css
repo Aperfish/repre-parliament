@@ -5,7 +5,7 @@
 }
 body {
   min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; overflow-x: hidden;
-  background: #03090d url('/img/map.svg') center / cover fixed;
+  background: #03090d url('img/map.svg') center / cover fixed;
 }
 h2 { font: 700 16px/1.25 'Douyin Sans', var(--display); color: var(--text); }
 
@@ -196,8 +196,8 @@ h1 { font: 700 32px/1.15 'Douyin Sans', var(--display); color: #d3e2dd; }
 .scroll::-webkit-scrollbar-track { margin: 0; background: linear-gradient(90deg, transparent 12px, var(--line) 12px 14px, transparent 14px); }
 .scroll::-webkit-scrollbar-thumb { border: solid transparent; border-width: 0 2px 0 8px; background: var(--line) padding-box; }
 .scroll::-webkit-scrollbar-button:single-button { display: block; height: 14px; background: center right / 14px 14px no-repeat; }
-.scroll::-webkit-scrollbar-button:single-button:vertical:decrement { background-image: url('/img/scroll-up.svg'); }
-.scroll::-webkit-scrollbar-button:single-button:vertical:increment { background-image: url('/img/scroll-down.svg'); }
+.scroll::-webkit-scrollbar-button:single-button:vertical:decrement { background-image: url('img/scroll-up.svg'); }
+.scroll::-webkit-scrollbar-button:single-button:vertical:increment { background-image: url('img/scroll-down.svg'); }
 @supports not selector(::-webkit-scrollbar) { .scroll { scrollbar-width: thin; scrollbar-color: var(--line) transparent; } }
 
 .guide { max-width: min(440px, calc(100vw - 24px)); margin: auto; padding: calc(var(--frame) + 18px) calc(var(--frame) + 20px); border: 0; color: var(--text); }

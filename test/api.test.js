@@ -146,6 +146,20 @@ test('files outside public/ are not served', async () => {
   }
 });
 
+test('pages name their scripts and styles by version, so a cached older one is never mixed in', async () => {
+  for (const page of ['/', '/console']) {
+    const html = (await call('GET', page)).body;
+    const urls = [...html.matchAll(/(?:href|src)="(\/[^"]+\.(?:css|js|svg))"/g)].map((m) => m[1]);
+    assert.ok(urls.length >= 5);
+    for (const url of urls) {
+      assert.match(url, /^\/v\/[0-9a-f]{12}\//);
+      assert.equal((await call('GET', url)).status, 200, url);
+    }
+  }
+  assert.equal((await call('GET', '/v/000000000000/house.js')).status, 404);
+  assert.equal((await call('GET', '/house.js')).status, 200);
+});
+
 test('an unchanged file is not sent again, even after nginx marks its tag weak', async () => {
   for (const path of ['/', '/house.js']) {
     const etag = (await call('GET', path)).headers.get('etag');

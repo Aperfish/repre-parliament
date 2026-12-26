@@ -47,6 +47,12 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const path = join(entry.parentPath, entry.name);
     files.set(`/${path.slice(PUBLIC.length).split(sep).join('/')}`, path);
   }
+  // Cloudflare lets browsers keep scripts and styles for hours whatever we say, so a new page could meet old ones.
+  // Pages therefore name them under /v/<hash of public/>/; relative imports and url()s stay under it by themselves.
+  const digest = createHash('sha1');
+  for (const [path, file] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) if (!path.endsWith('.woff2')) digest.update(path).update(readFileSync(file));
+  const version = `/v/${digest.digest('hex').slice(0, 12)}`;
+  const versioned = (html) => html.replace(/(href|src)="(\/[\w/-]+\.(?:css|js|svg))"/g, (all, name, path) => (files.has(path) ? `${name}="${version}${path}"` : all));
   const cache = new Map();
   const load = (path) => {
     if (production && cache.has(path)) return cache.get(path);
@@ -108,7 +114,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const state = houseState();
     const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     const seats = state.factions.reduce((n, f) => n + f.members.length, 0);
-    const html = load(files.get('/index.html')).body.toString('utf8')
+    const html = versioned(load(files.get('/index.html')).body.toString('utf8'))
       .replaceAll('%TITLE%', () => esc([state.settings.title, state.settings.subtitle].filter(Boolean).join(' - ')))
       .replaceAll('%DESCRIPTION%', () => esc(`${state.settings.subtitle || state.settings.title}，共 ${seats} 席。点击席位查看成员的官网档案。`))
       .replace('%STATE%', () => JSON.stringify(state).replace(/</g, '\\u003c'));
@@ -213,7 +219,9 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
 
     if (path === '/' || path === '/index.html') return sendPage(req, res);
     if (path === '/console' || path === '/console/') {
-      return sendFile(req, res, files.get('/console/index.html'), { 'Content-Security-Policy': withAvatars(CONSOLE_CSP), 'X-Robots-Tag': 'noindex' });
+      return send(res, 200, versioned(load(files.get('/console/index.html')).body.toString('utf8')), {
+        'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache', 'Content-Security-Policy': withAvatars(CONSOLE_CSP), 'X-Robots-Tag': 'noindex',
+      });
     }
     if (path === '/api/parliament') return sendJson(res, 200, { ...houseState(), updatedAt: store.updatedAt() }, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
     if (path === '/healthz') { store.updatedAt(); return send(res, 200, 'ok', { 'Content-Type': 'text/plain' }); }
@@ -231,8 +239,9 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       // Uploaded SVGs may contain anything: opened directly, they get no scripts and no origin.
       if (body) return send(res, 200, body, { 'Content-Type': TYPES[extname(logo[1])], 'Cache-Control': 'public, max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
     }
-    const file = files.get(path);
-    if (file && !path.endsWith('.html')) return sendFile(req, res, file);
+    const current = path.startsWith(`${version}/`);
+    const file = files.get(current ? path.slice(version.length) : path);
+    if (file && !path.endsWith('.html')) return sendFile(req, res, file, current && production ? { 'Cache-Control': 'public, max-age=31536000, immutable' } : {});
     throw new HttpError(404, '页面不存在');
   };
 
