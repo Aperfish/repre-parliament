@@ -57,32 +57,7 @@
   <div class="hall" id="hall">
     <div class="floor">
       <div class="arena" id="arena">
-        <div class="perimeter" aria-hidden="true">
-          <svg class="jamb" viewBox="0 0 24 720" preserveAspectRatio="none">
-            <g id="edge-rail">
-              <path class="edge-plate" d="M0 0H16V92L6 102V180L19 193V348L10 357V541L16 547V674L5 685V720H0Z"/>
-              <path class="edge-seam" d="M16 0V92L6 102V180L19 193V348L10 357V541L16 547V674L5 685V720M5 244V338L0 343M5 566V665"/>
-              <path class="edge-ruler" d="M8 16V78M10 248V321M8 579V650"/>
-              <path class="edge-inlay" d="M15 189L19 193V239L15 235ZM0 679L16 663V673L0 689Z"/>
-            </g>
-            <defs><path id="runner" d="M6 361L10 357V416L6 420Z"/></defs>
-            <use class="edge-light" href="#runner"/>
-          </svg>
-          <svg class="jamb" viewBox="0 0 24 720" preserveAspectRatio="none">
-            <use href="#edge-rail"/>
-            <use class="edge-light" href="#runner"/>
-          </svg>
-          <i class="sights"></i>
-          <svg class="lintel" viewBox="0 0 720 20" preserveAspectRatio="none">
-            <g id="top-rail">
-              <path class="edge-plate" d="M0 0H300L294 6H194L182 18H18Z"/>
-              <path class="edge-seam" d="M0 0L18 18H182L194 6H294L300 0M208 12H278"/>
-              <path class="edge-ruler" d="M63 9H161"/>
-              <path class="edge-inlay" d="M10 10L18 18H53L45 10ZM201 5H259L262 2H204Z"/>
-            </g>
-            <use href="#top-rail" transform="translate(720 0) scale(-1 1)"/>
-          </svg>
-        </div>
+        <div class="guides" aria-hidden="true"><i class="sights"></i></div>
         <div class="caption"><h1 id="title"></h1><p id="subtitle"></p></div>
         <div class="spread" id="spread">
           <p class="figure"><strong id="total"></strong>席位</p>
@@ -92,10 +67,6 @@
         <div class="stage">
           <svg class="outriggers" viewBox="0 0 2160 1094" aria-hidden="true">
             <defs>
-              <radialGradient id="rim-shade" gradientUnits="userSpaceOnUse" cx="1080" cy="1080" r="1180">
-                <stop offset=".91" class="rim-ink"/>
-                <stop offset="1" class="rim-ink" stop-opacity="0"/>
-              </radialGradient>
               <g id="shoulder">
                 <path class="rim-line" d="M-18 1080A1098 1098 0 0 1 908 -4"/>
                 <path class="rim-ticks" d="M191 334A1160 1160 0 0 1 448 107"/>
@@ -104,7 +75,7 @@
               </g>
               <path id="sweep" d="M6 852A1098 1098 0 0 1 48 704"/>
             </defs>
-            <path fill="url(#rim-shade)" d="M-100 1080A1180 1180 0 0 1 2260 1080V1094H-100Z"/>
+            <path class="rim-ink" d="M-18 1080A1098 1098 0 0 1 2178 1080V1094H-18Z"/>
             <use href="#shoulder"/>
             <use href="#shoulder" transform="translate(2160 0) scale(-1 1)"/>
             <g class="sweep"><use href="#sweep"/></g>

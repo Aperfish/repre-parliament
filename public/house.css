@@ -78,19 +78,11 @@ main { overflow-x: clip; }
 .hall { position: relative; display: grid; background: var(--ink); }
 .floor { position: relative; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .arena, .strip { grid-column: 1 / -1; }
-/* The frame follows the edges of the chamber. The dial follows the seats. */
-.arena { position: relative; min-width: 0; --w: 100cqw; --glow: var(--signal); --cycle: 5.6s; }
-.perimeter, .outriggers { position: absolute; inset: 0; pointer-events: none; }
-.perimeter {
-  --wire: #b3d8ef29; overflow: hidden;
-  background: radial-gradient(ellipse 72% 88% at 0 0, #21374e, #111822 50%, transparent),
-    radial-gradient(ellipse 55% 65% at 100% 30%, #141c26, transparent);
-}
-.perimeter::after {
-  content: ''; position: absolute; inset: 0 0 25%; opacity: .53;
-  background: url('./img/skyline.png') center / 100% 100% no-repeat;
-}
-.perimeter::before {
+/* The guides span the chamber. The dial follows the seats. */
+.arena { position: relative; min-width: 0; --w: 100cqw; --glow: var(--signal); }
+.guides, .outriggers { position: absolute; inset: 0; pointer-events: none; }
+.guides { --wire: #b3d8ef29; }
+.guides::before {
   content: ''; position: absolute; inset: 0 max(215px, 22%) 14px; border-inline: 1px solid var(--wire);
 }
 .sights { position: absolute; inset: max(178px, 30%) 0 auto; border-top: 1px solid var(--wire); color: var(--glow); }
@@ -101,39 +93,24 @@ main { overflow-x: clip; }
 }
 .sights::before { left: 3%; }
 .sights::after { right: 3%; }
-.jamb, .lintel { position: absolute; z-index: 1; fill: none; }
-.jamb { width: clamp(15px, 1.35vw, 25px); height: 100%; }
-.jamb + .jamb { right: 0; transform: scaleX(-1); }
-.lintel { left: 24%; width: 52%; height: clamp(12px, 1.6vh, 20px); }
-.edge-plate { fill: #142029; }
-.edge-seam { stroke: #506168; vector-effect: non-scaling-stroke; }
-.edge-ruler { stroke: #5e727b; stroke-width: 7; stroke-dasharray: 2 6; }
-.edge-inlay, .edge-light { fill: var(--glow); opacity: .8; }
-.edge-light { animation: edge-rise var(--cycle) var(--late) var(--ease) infinite; }
-@keyframes edge-rise {
-  0%, 62% { transform: translateY(116px); opacity: 0; }
-  70%, 92% { opacity: .9; }
-  100% { transform: none; opacity: 0; }
-}
 
-/* The gauge centre in stage coordinates is (1080, 1080). Keep the area
-   inside the needle and either side of the majority label free of texture. */
+/* The gauge centre in stage coordinates is (1080, 1080). */
 .outriggers { width: 100%; height: 100%; overflow: visible; fill: none; }
-.rim-ink { stop-color: var(--ink); }
+.rim-ink { fill: var(--ink); }
 .rim-line { stroke: #9fb3c1; stroke-width: 2; opacity: .54; }
 .rim-ticks { stroke: #a0b5c2; stroke-width: 18; stroke-dasharray: 3.5 33; opacity: .59; }
 .rim-bars { stroke: #a0b5c2; stroke-width: 14; opacity: .48; }
 .outriggers .sweep {
   stroke: var(--glow); stroke-width: 5; stroke-dasharray: 8 8 136; transform-origin: 1080px 1080px;
-  transform: rotate(18deg); animation: rim-sweep var(--cycle) var(--late) linear infinite;
+  transform: rotate(18deg); animation: rim-sweep 5.6s var(--late) linear infinite;
 }
 @keyframes rim-sweep {
   0% { opacity: 0; transform: rotate(-4deg); }
   18%, 72% { opacity: .95; }
   95%, 100% { opacity: 0; transform: rotate(53deg); }
 }
-[data-page-hidden] :is(.edge-light, .sweep),
-body:not(:has(.nav a[href='#chamber'][aria-current])) :is(.edge-light, .sweep) { animation-play-state: paused; }
+[data-page-hidden] .outriggers .sweep,
+body:not(:has(.nav a[href='#chamber'][aria-current])) .outriggers .sweep { animation-play-state: paused; }
 .caption { justify-self: start; pointer-events: none; }
 h1 { display: flex; font: 700 clamp(38px, 4.2vw, 64px)/1.1 var(--title); color: var(--paper); }
 h1 span { display: block; overflow: hidden; }
@@ -342,11 +319,10 @@ h1 i { display: block; font-style: normal; animation: rise .8s calc(var(--late) 
   .hall { position: sticky; top: 0; height: 100svh; padding-top: var(--bar); grid-template-columns: minmax(0, 1fr) clamp(286px, 20vw, 348px); }
   .floor { overflow: clip; grid-template-rows: minmax(0, 1fr) clamp(62px, 9svh, 84px) 46px; }
   .arena { container-type: size; margin: 14px 26px 12px; }
-  .perimeter { inset: -14px -26px -12px; }
+  .guides { inset: -14px -26px -12px; }
   /* The upper ticks can fall behind the chart in short, wide chambers. */
   @container (aspect-ratio > 5 / 3) {
-    .perimeter::after { top: min(0px, 145px - 23cqh); bottom: 30%; }
-    .spread { background: #10161e; box-shadow: 0 0 0 7px #10161e, 0 0 22px 10px #10161e; }
+    .spread { background: var(--ink); box-shadow: 0 0 0 7px var(--ink); }
   }
   .arena > * { --w: min(100cqw, 100cqh * 1.9744); }
   .stage { position: absolute; bottom: 0; left: 50%; width: var(--w); translate: -50% 0; }
@@ -381,8 +357,7 @@ h1 i { display: block; font-style: normal; animation: rise .8s calc(var(--late) 
   .rim-ticks.crown { display: none; }
   .caption, .spread { position: relative; z-index: 1; }
   .sights { top: 33%; }
-  .perimeter::before { inset-inline: 38%; }
-  .perimeter::after { top: 120px; bottom: 18%; }
+  .guides::before { inset-inline: 38%; }
   .arena { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 34%); gap: 18px; padding: 22px var(--side) 0; }
   .stage, .tools { grid-column: 1 / -1; }
   .tools { justify-content: end; padding: 0 calc(var(--side) - 12px); }
@@ -407,11 +382,7 @@ h1 i { display: block; font-style: normal; animation: rise .8s calc(var(--late) 
   body { padding-bottom: var(--foot); }
   .arena { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 0; padding: 18px 8px 0; }
   .caption { margin-left: 12px; }
-  .jamb { width: 9px; }
-  .lintel { height: 8px; }
-  .perimeter::before, .sights { display: none; }
-  .perimeter::after { top: 64px; bottom: 25%; }
-  .edge-light { animation: none; }
+  .guides { display: none; }
   .rim-line { stroke-width: 5; }
   .rim-ticks { stroke-dasharray: 6 40; }
   .outriggers .sweep { stroke-width: 9; }
