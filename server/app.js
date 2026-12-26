@@ -27,7 +27,8 @@ const csp = (frameAncestors) => [
   "default-src 'self'", "img-src 'self' data: blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", `frame-ancestors ${frameAncestors}`,
 ].join('; ');
 // Cloudflare inserts its visitor-statistics script into pages it proxies. Allowed on the public page only.
-const PAGE_CSP = `${csp("'self' https://asatorina.top https://*.asatorina.top")}; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com`;
+// Pictures in the members' posts come straight from the official site.
+const PAGE_CSP = `${csp("'self' https://asatorina.top https://*.asatorina.top").replace("data: blob:", "data: blob: https://zenoxs.cn")}; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com`;
 const CONSOLE_CSP = csp("'none'");
 
 class HttpError extends Error {
@@ -39,7 +40,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
   const auth = createAuth(store);
   const avatar = createAvatars(join(dataDir, 'avatars'), { fetch });
   const names = createNameTracker(store, { fetch, ...nameOptions });
-  const feed = createFeed({ store, fetch, blogUrl: accountConfig.blogUrls?.[0] });
+  const feed = createFeed({ store, fetch });
   const logoDir = join(dataDir, 'logos');
 
   // Static files are listed once, so a request can only ever name a file that is really in public/.

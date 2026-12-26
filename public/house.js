@@ -1,7 +1,7 @@
 import { drawChamber, initial, pixelsPerUnit } from './chamber.js';
 import { edgeOf, el, emblem, face, profileUrl, readable, store } from './common.js';
 import { drawGauge } from './gauge.js';
-import { countUp, untilOpen } from './motion.js';
+import { countUp, still, untilOpen } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const { settings, factions } = JSON.parse($('state').textContent);
@@ -255,3 +255,12 @@ setTimeout(() => stage.classList.remove('booting'), 1500 + untilOpen());
 font.then(() => { if (namesOn) draw(); }, () => {});
 new ResizeObserver(() => { if (Math.abs(pixelsPerUnit(svg) / zoom - 1) > 0.01) draw(); }).observe(svg);
 addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
+// The author of a post further down leads to their seat.
+addEventListener('seat', ({ detail }) => {
+  const seat = everyone.find((s) => s.member.id === detail);
+  if (!seat) return;
+  show();
+  select(seat.member);
+  scrollTo({ top: 0, behavior: still.matches ? 'instant' : 'smooth' });
+  dossier.querySelector('.btn.primary').focus({ preventScroll: true });
+});

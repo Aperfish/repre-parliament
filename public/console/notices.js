@@ -39,7 +39,7 @@ export function setupNotices({ request, attempt, toast, openDialog, field, getSt
 
   function render() {
     const { notices } = getState();
-    status.textContent = '公告显示在众议院页面的“动态”里。官网更新日志和博客文章会自动出现，不用在这里填。';
+    status.textContent = '公告显示在众议院页面的“动态”里。名单里的人在官网社区发的动态和官网更新日志会自动出现，不用在这里填。';
     list.replaceChildren(...(all ? notices : notices.slice(0, SHOWN)).map((n) => el('li', {},
       el('time', { text: n.day }), el('span', { text: n.title }),
       el('button.quiet', { type: 'button', text: '编辑', 'aria-label': `编辑公告 ${n.title}`, onclick: () => edit(n) }),

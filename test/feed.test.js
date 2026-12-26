@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createApp } from '../server/app.js';
-import { createFeed, parsePosts, parseTown, parseUpdates } from '../server/feed.js';
+import { createFeed, parseCommunity, parseTown, parseUpdates, readCommunity } from '../server/feed.js';
 import { openStore } from '../server/store.js';
 
 const TOWNS = JSON.stringify({ success: true, data: { towns: [
@@ -14,7 +14,15 @@ const TOWNS = JSON.stringify({ success: true, data: { towns: [
 ] } });
 const entry = (kind, at, text) => `<li class="a"><div class="b"><span class="c">${kind}</span><time dateTime="${at}" class="d">${at.slice(11)}</time></div>\n<div class="e">\n<p class="f">${text}</p>\n</div></li>`;
 const UPDATES = `<div data-updates-panel="live"><ol>${entry('优化', '2026-12-25T19:42', '甲 <a href="/x">乙</a>&amp;<!-- -->丙')}${entry('新增', '2026-12-26T03:07', '二期')}${entry('修复', '2026-12-25T20:02', '晚一点')}</ol></div><div data-updates-panel="planned">${entry('计划', '2027-01-01T00:00', '还没做')}</div>`;
-const RSS = `<rss><channel><title>博客</title><item><title><![CDATA[旧文 <b>粗</b>]]></title><link>https://blog.example/a</link><description><![CDATA[ 简介 ]]></description><pubDate>Fri, 4 Dec 2026 20:33:02 GMT</pubDate></item><item><title>新文 &amp;amp; 更多</title><link>https://blog.example/b</link><description></description><pubDate>Sat, 26 Dec 2026 01:00:00 GMT</pubDate></item><item><title>坏链接</title><link>javascript:alert(1)</link><pubDate>Sat, 26 Dec 2026 01:00:00 GMT</pubDate></item></channel></rss>`;
+const AT = (minute) => new Date(Date.UTC(2026, 11, 26, 0, minute)).toISOString();
+const APERFISH = 'e663f031-af0c-4572-912f-77a5432aac02';
+const post = (id, minute, { uuid = APERFISH, name = 'Aperfish', ...rest } = {}) => ({ id: String(id), kind: 'moment', visibility: 'public', status: 'published', title: null, content: `第${id}条`, publishedAt: AT(minute), bumpedAt: AT(minute), author: { mcUuid: uuid, mcName: name, nickname: '昵称' }, media: [], likeCount: 1, commentCount: 0, ...rest });
+/** The community as its API hands it out: latest activity first, `size` posts at a time. */
+const community = (posts, size = 2) => (url) => {
+  const from = Number(new URL(url).searchParams.get('cursor') ?? 0);
+  const sorted = [...posts].sort((a, b) => (a.bumpedAt < b.bumpedAt ? 1 : -1));
+  return JSON.stringify({ success: true, data: { posts: sorted.slice(from, from + size), pinned: [], nextCursor: from + size < sorted.length ? String(from + size) : null } });
+};
 
 test('the town is found by its bare name, and the contact number is left behind', () => {
   const town = parseTown(TOWNS, '千年科技');
@@ -34,23 +42,48 @@ test('the update log becomes days with plain text, without what is only planned'
   assert.throws(() => parseUpdates('<html>维护中</html>'));
 });
 
-test('blog posts are dated as in China, and only web links are kept', () => {
-  assert.deepEqual(parsePosts(RSS), [
-    { day: '2026-12-26', title: '新文 & 更多', text: '', link: 'https://blog.example/b' },
-    { day: '2026-12-05', title: '旧文 粗', text: '简介', link: 'https://blog.example/a' },
-  ]);
+test('community posts keep words and pictures of the official site, and nothing that is not public', () => {
+  const { posts, next } = parseCommunity(JSON.stringify({ data: { nextCursor: 'abc', posts: [
+    post(1, 5, { content: ' **一**\r\n\r\n[二](https://x.example/) ', media: [{ url: '/uploads/a/1.webp', width: 1920, height: 1080 }, { url: 'https://evil.example/2.webp' }, { url: '/uploads/../3.webp' }, { url: '/uploads/4.svg' }] }),
+    post(2, 4, { visibility: 'staff_only' }), post(3, 3, { status: 'hidden' }), post('4/../x', 2), post(5, 1, { author: null, content: '' }),
+  ] } }));
+  assert.equal(next, 'abc');
+  assert.deepEqual(posts.map((p) => p.id), ['1', '5']);
+  assert.deepEqual(posts[0], { id: '1', at: AT(5), bumped: AT(5), uuid: APERFISH.replace(/-/g, ''), name: 'Aperfish', title: null, text: '一\n二', photos: [{ src: '/uploads/a/1.webp', width: 1920, height: 1080 }], count: 1, likes: 1, comments: 0 });
+  assert.deepEqual([posts[1].uuid, posts[1].name, posts[1].text], [null, null, null]);
+  assert.throws(() => parseCommunity('{"success":false}'));
+});
+
+test('the community is read whole once, then only as far as it is new', async () => {
+  const members = [{ uuid: APERFISH.replace(/-/g, ''), name: '改名以后' }, { uuid: null, name: 'NoUuid' }];
+  const stranger = { uuid: '00000000-0000-4000-8000-000000000001', name: 'Stranger' };
+  let all = [post(1, 1), post(2, 2, stranger), post(3, 3, { uuid: null, name: 'nouuid' }), post(4, 4), post(5, 5, stranger), post(6, 6)];
+  let asked = 0; let now = 1e12; let known;
+  const read = async (who = members) => { asked = 0; known = await readCommunity({ get: async (url) => { asked += 1; return community(all)(url); }, members: who, known, now, pause: 0 }); return known.posts.map((p) => p.id); };
+  assert.deepEqual([await read(), asked], [['6', '4', '3', '1'], 3]);
+  now += 60_000;
+  assert.deepEqual([await read(), asked], [['6', '4', '3', '1'], 1], 'nothing new costs one request');
+  all = [...all.filter((p) => p.id !== '6' && p.id !== '1'), post(7, 7), post(8, 8, stranger), post(9, 9, stranger)];
+  assert.deepEqual([await read(), asked], [['7', '4', '3', '1'], 2], 'a post taken down is noticed as far as was read');
+  all.find((p) => p.id === '3').bumpedAt = AT(10);
+  assert.deepEqual([await read(), asked], [['7', '4', '3', '1'], 1], 'one that was moved up stays in its place and appears once');
+  now += 24 * 3_600_000;
+  assert.deepEqual([await read(), asked], [['7', '4', '3'], 4], 'the daily whole read drops the rest');
+  assert.deepEqual([await read([...members, { uuid: stranger.uuid.replace(/-/g, ''), name: 'Stranger' }]), asked], [['9', '8', '7', '5', '4', '3', '2'], 4], 'a new member brings their older posts');
 });
 
 test('old data stays up while a source is down, and a failure is not retried at once', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'repre-feed-'));
   const store = openStore(dir);
   let clock = 1_000_000_000_000; let down = false; const asked = [];
-  const fetch = async (url) => { asked.push(url); if (down) throw new Error('down'); return new Response(url.includes('recruitment') ? TOWNS : url.includes('rss') ? RSS : UPDATES); };
-  const read = createFeed({ store, fetch, blogUrl: 'https://blog.example', now: () => clock, wait: 200 });
+  const fetch = async (url) => { asked.push(url); if (down) throw new Error('down'); return new Response(url.includes('recruitment') ? TOWNS : url.includes('community') ? community([post(8, 961), post(9, 5, { uuid: null, name: 'nobody' })], 30)(url) : UPDATES); };
+  const read = createFeed({ store, fetch, now: () => clock, wait: 200 });
+  const aperfish = store.state().factions.flatMap((f) => f.members).find((m) => m.name === 'Aperfish');
   const { error } = console; console.error = () => {};
   try {
     const first = await read();
-    assert.deepEqual([first.town.name, first.updates.length, first.posts.length, asked.length], ['千年科技', 2, 2, 3]);
+    assert.deepEqual([first.town.name, first.updates.length, asked.length], ['千年科技', 2, 3]);
+    assert.deepEqual(first.community, [{ id: '8', at: AT(961), day: '2026-12-27', name: 'Aperfish', member: aperfish.id, title: null, text: '第8条', photos: [], count: 0, likes: 1, comments: 0, link: 'https://zenoxs.cn/community/8' }], 'dated as in China, without the UUID');
     await read();
     assert.equal(asked.length, 3, 'fresh data is not fetched again');
     down = true; clock += 2 * 3_600_000;
@@ -63,7 +96,8 @@ test('old data stays up while a source is down, and a failure is not retried at 
     assert.equal((await read()).town.name, '别的镇', 'another town is fetched before it is shown');
     store.updateSettings({ town: '' });
     assert.equal((await read()).town, null);
-    assert.equal((await createFeed({ store, fetch, now: () => clock })()).posts, null, 'no blog, no posts');
+    store.removeMember(aperfish.id);
+    assert.deepEqual((await read()).community, [], 'who has no seat any more is not shown');
   } finally { console.error = error; store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -97,9 +131,12 @@ test('notices are written in the console, shown on the page and kept in exports'
     const { notices, ...older } = state;
     delete older.settings.town;
     assert.deepEqual((await api('PUT', 'import', older)).body.state, { ...state, settings: { ...state.settings, town: '千年科技' } }, 'an older file leaves notices alone');
-    assert.ok((await (await fetch(base)).text()).includes('"改过"'));
+    const page = await fetch(base);
+    assert.ok((await page.text()).includes('"改过"'));
+    const pictures = async (path) => (await fetch(base + path)).headers.get('content-security-policy').match(/img-src [^;]*/)[0].includes('https://zenoxs.cn');
+    assert.deepEqual([await pictures('/'), await pictures('/console')], [true, false], "pictures from the official site are for the public page only");
     const feed = await fetch(`${base}/api/feed`);
-    assert.deepEqual([feed.status, await feed.json()], [200, { town: null, updates: null, posts: null }]);
+    assert.deepEqual([feed.status, await feed.json()], [200, { town: null, updates: null, community: null }]);
   } finally {
     console.error = error;
     app.server.closeAllConnections();
