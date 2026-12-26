@@ -15,7 +15,7 @@
 
 ## 前台
 
-三屏：议会、动态、小镇。样式按 [ark-ui](https://github.com/Brandon030722/ark-ui-skill) 的 `ark` 风格、`maximal` 档做，没有用到它的代码和素材。议会图只由 `chamber.js` 画（管理台预览也用它），外圈的刻度、指针和席位框在 `gauge.js`，两者用同一套坐标。
+三屏：议会、动态、小镇。样式按 [ark-ui](https://github.com/Brandon030722/ark-ui-skill) 的 `ark` 风格、`maximal` 档做，没有用到它的代码和素材。议会图只由 `chamber.js` 画（管理台预览也用它），外圈的刻度、指针和席位框在 `gauge.js`，两者用同一套坐标。半圆外面的等高线、光点和斜线在 `field.js`，也按这套坐标摆放；看不见时停画，系统设了减少动态效果时只画静止的线。
 
 - 动效只动 `transform`、`opacity` 和一次性的 `clip-path`。系统设了“减少动态效果”时全部关闭，内容照常显示。
 - 开场每个标签页只放一次，点一下或滚一下就跳过。
