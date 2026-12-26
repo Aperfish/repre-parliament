@@ -1,6 +1,5 @@
 import { drawChamber, initial, pixelsPerUnit } from './chamber.js';
 import { edgeOf, el, emblem, face, profileUrl, readable, store } from './common.js';
-import { createField } from './field.js';
 import { drawGauge } from './gauge.js';
 import { countUp, still, untilOpen } from './motion.js';
 
@@ -15,7 +14,6 @@ const touch = matchMedia('(hover: none)');
 
 let chamber = { seats: [] };
 let gauge = null;
-const field = createField($('field'), $('gauge'), [$('title').parentElement, $('spread')]);
 let namesOn = store.get('repre-names') !== '0';
 let facesOn = store.get('repre-faces') === '1';
 let zoom = 0;
@@ -48,8 +46,8 @@ function highlight() {
   svg.classList.toggle('focused', Boolean(focus));
   const seat = chamber.seats.find((s) => s.member === current);
   gauge?.point(seat);
-  const angles = (focus ? chamber.seats.filter((s) => s.faction === focus) : [seat].filter(Boolean)).map((s) => s.angle);
-  field.light(angles.length ? { from: Math.min(...angles), to: Math.max(...angles), colour: edgeOf((focus ?? seat.faction).color) } : {});
+  const shown = focus ?? seat?.faction;
+  $('gable').style.setProperty('--glow', shown ? edgeOf(shown.color) : 'var(--signal)');
   for (const node of document.querySelectorAll('[data-faction]')) node.classList.toggle('dim', Boolean(focus) && node.dataset.faction !== focus.id);
   for (const row of document.querySelectorAll('.person')) row.classList.toggle('on', row.dataset.id === current?.id);
 }
