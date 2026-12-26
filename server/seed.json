@@ -156,7 +156,7 @@
    "key": "novinsk",
    "name": "诺文斯克",
    "color": "#B0B0B0",
-   "logo": null,
+   "logo": "novinsk.webp",
    "members": [
     {
      "name": "Vanicyr",
@@ -190,9 +190,9 @@
   },
   {
    "key": "homeward",
-   "name": "回家部",
+   "name": "TSL",
    "color": "#1658FF",
-   "logo": null,
+   "logo": "tsl.svg",
    "members": [
     {
      "name": "LinCuoYu",
