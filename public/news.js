@@ -1,10 +1,10 @@
 // 动态: the console's notices, what the members post in the official site's community, and its update log in one list.
 import { el, face } from './common.js';
-import { feed } from './feed.js';
+import { feed, refreshFeed } from './feed.js';
 import { EASE, reveal, still } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
-const { notices, factions } = JSON.parse($('state').textContent);
+const { notices: posted, factions } = JSON.parse($('state').textContent);
 const seats = new Map(factions.flatMap((faction) => faction.members.map((member) => [member.id, { faction, member }])));
 const KINDS = { notice: '公告', community: '社区', update: '服务器' };
 const ORDER = Object.keys(KINDS);
@@ -26,7 +26,7 @@ function post(p) {
   const [first, ...rest] = p.title ? [p.title, p.text] : (p.text ?? '').split('\n');
   return { ...p, kind: 'community', title: first || (p.count ? `发了 ${p.count} 张照片` : '发了一条动态'), text: rest.filter(Boolean).join('\n'), ...seats.get(p.member) };
 }
-function collect({ updates, community } = {}) {
+function collect({ notices = posted, updates, community } = {}) {
   items = [
     ...notices.map((n) => ({ kind: 'notice', day: n.day, title: n.title, text: n.body, link: n.link })),
     ...(updates ?? []).map((d) => ({ kind: 'update', day: d.day, title: d.items[0].text, entries: d.items, count: d.total, link: `${OFFICIAL}/updates` })),
@@ -92,7 +92,7 @@ function drawTabs() {
   const kinds = ORDER.filter((k) => items.some((i) => i.kind === k));
   tabs.clear();
   for (const k of kinds.length > 1 ? ['', ...kinds] : []) {
-    tabs.set(k, el('button', { type: 'button', 'aria-pressed': k === kind, text: KINDS[k] ?? '全部', onclick: () => choose(k) }));
+    tabs.set(k, el('button', { type: 'button', 'aria-pressed': String(k === kind), text: KINDS[k] ?? '全部', onclick: () => choose(k) }));
   }
   $('tabs').replaceChildren(...tabs.values(), mark);
   moveMark();
@@ -126,6 +126,7 @@ function draw() {
   // What the town itself announced comes first, then what its people posted, then the server's own news.
   const first = (!kind && ['notice', 'community'].map((k) => shown.find((i) => i.kind === k)).find(Boolean)) || shown[0];
   rest = shown.filter((i) => i !== first);
+  page = Math.max(0, Math.min(page, pages() - 1));
   $('lead').hidden = !first;
   $('lead').replaceChildren(...(first ? lead(first) : []));
   drawList();
@@ -191,15 +192,12 @@ function turn(next) {
   if ($('feed').getBoundingClientRect().top < bar - 90) $('feed').scrollIntoView({ block: 'start', behavior: still.matches ? 'instant' : 'smooth' });
 }
 
-collect();
-draw();
-drawTabs();
-feed.then((data) => {
-  loaded = true;
-  collect(data);
+/* ---- What the server knows ---- */
+const NAMES = { community: '镇民动态', updates: '服务器更新' };
+function drawAll(data) {
   draw();
   drawTabs();
-  const missing = [!data.community && '镇民动态', !data.updates && '服务器更新'].filter(Boolean);
+  const missing = Object.keys(NAMES).filter((key) => !data[key]).map((key) => NAMES[key]);
   if (missing.length && items.length) { $('feed-note').hidden = false; $('feed-note').textContent = `${missing.join('和')}暂时读不到，过几分钟再来看。`; }
   // The line at the foot of the chamber says what is newest.
   if (items[0]) {
@@ -208,5 +206,49 @@ feed.then((data) => {
     text.textContent = `${items[0].name ?? KINDS[items[0].kind]}　${items[0].title}`;
     if (!still.matches) text.animate([{ opacity: 0, transform: 'translateY(60%)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: EASE });
   }
+}
+/** One key for each thing there is to read; a day of the update log holds several. */
+const keys = (item) => (item.entries ? item.entries.map((e) => `${item.day} ${e.time} ${e.text}`) : [item.id ?? `${item.day} ${item.title}`]).map((key) => `${item.kind} ${key}`);
+let last = {};
+let busy = false;
+async function renew() {
+  if (busy) return;
+  busy = true;
+  $('renew').setAttribute('aria-disabled', true);
+  $('renewed').textContent = '正在读取';
+  const spin = !still.matches && $('renew').querySelector('svg').animate({ transform: ['rotate(0)', 'rotate(1turn)'] }, { duration: 800, iterations: Infinity, easing: EASE });
+  try {
+    await feed; // the first answer must not arrive after this one
+    const data = await refreshFeed();
+    const [before, known] = [JSON.stringify(items), new Set(items.flatMap(keys))];
+    collect(data);
+    const first = Object.keys(NAMES).some((key) => data[key] && !last[key]); // read for the first time: all of it would count as new
+    const added = first ? [] : ORDER.map((k) => [KINDS[k], items.filter((i) => i.kind === k).flatMap(keys).filter((key) => !known.has(key)).length]).filter(([, n]) => n);
+    last = data;
+    if (kind && !items.some((i) => i.kind === kind)) kind = '';
+    // The page being read stays, unless there is something new to see on the first.
+    if (first || added.length) { page = 0; await swap([$('lead'), $('feed')], () => drawAll(data)); } else if (JSON.stringify(items) !== before) drawAll(data);
+    $('renewed').textContent = [
+      added.length ? `新增：${added.map(([name, n]) => `${name} ${n} 条`).join('，')}` : first ? '已更新' : !data.stale.length && '没有新动态',
+      data.stale.length && `${Object.keys(NAMES).filter((key) => data.stale.includes(key)).map((key) => NAMES[key]).join('和')}暂时读不到，过几分钟再试`,
+    ].filter(Boolean).join('。');
+  } catch (error) {
+    console.error(error);
+    $('renewed').textContent = '没有连上，请再试一次';
+  }
+  if (spin) spin.effect.updateTiming({ iterations: spin.effect.getComputedTiming().currentIteration + 1 }); // the turn is finished
+  $('renew').removeAttribute('aria-disabled');
+  busy = false;
+}
+$('renew').addEventListener('click', renew);
+
+collect();
+draw();
+drawTabs();
+feed.then((data) => {
+  loaded = true;
+  last = data;
+  collect(data);
+  drawAll(data);
 });
 reveal(document.querySelector('.news-head'), $('lead'), $('feed'));

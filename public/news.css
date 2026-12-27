@@ -8,6 +8,11 @@
 
 .news-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 18px 40px; padding-bottom: 16px; border-bottom: 3px solid var(--ink); }
 .news-head h2 { font-size: clamp(46px, 6vw, 92px); line-height: 1; color: var(--ink); }
+.renew { flex: 1; display: flex; align-items: center; gap: 6px 16px; min-width: 0; }
+.news .renew .btn { grid-auto-flow: column; gap: 9px; margin: 0; padding: 2px 18px 2px 15px; }
+.renew svg { fill: none; stroke: currentColor; stroke-width: 2; }
+.renew [aria-disabled='true'] { cursor: progress; }
+.renew p { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; color: #56656b; } /* two lines are no higher than the button */
 .tabs { position: relative; display: flex; margin-bottom: -19px; }
 .tabs button { min-width: 84px; min-height: 48px; padding: 0 20px; border: 0; background: none; color: #56656b; font: 400 16px/1 var(--body); cursor: pointer; transition: color .18s, transform .12s; }
 .tabs button:hover, .tabs [aria-pressed='true'] { color: var(--ink); }
@@ -150,6 +155,8 @@ details[open] .more { animation: drop-in .42s var(--ease); }
 }
 @media (max-width: 760px) {
   .news-in { padding-top: 34px; }
+  .news-head { column-gap: 22px; }
+  .renew { gap: 6px 12px; }
   .tabs { width: 100%; }
   .tabs button { flex: 1; min-width: 0; padding: 0 6px; }
   .digits { font-size: 84px; }
@@ -169,3 +176,4 @@ details[open] .more { animation: drop-in .42s var(--ease); }
   .turn.on { order: 2; }
   .news .btn { min-height: 48px; }
 }
+@media (max-width: 350px) { .renew { flex-wrap: wrap; } .renew p { flex-basis: 100%; } .renew p:empty { display: none; } }

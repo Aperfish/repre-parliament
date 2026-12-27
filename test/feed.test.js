@@ -83,7 +83,7 @@ test('old data stays up while a source is down, and a failure is not retried at 
   const store = openStore(dir);
   let clock = 1_000_000_000_000; let down = false; const asked = [];
   const fetch = async (url) => { asked.push(url); if (down) throw new Error('down'); return new Response(url.includes('asatorina') ? BLOG : url.includes('recruitment') ? TOWNS : url.includes('community') ? community([post(8, 961), post(9, 5, { uuid: null, name: 'nobody' })], 30)(url) : UPDATES); };
-  const read = createFeed({ store, fetch, now: () => clock, wait: 200 });
+  const { read } = createFeed({ store, fetch, now: () => clock, wait: 200 });
   const aperfish = store.state().factions.flatMap((f) => f.members).find((m) => m.name === 'Aperfish');
   const { error } = console; console.error = () => {};
   try {
@@ -105,6 +105,41 @@ test('old data stays up while a source is down, and a failure is not retried at 
     assert.equal((await read()).town, null);
     store.removeMember(aperfish.id);
     assert.deepEqual((await read()).community, [], 'who has no seat any more is not shown');
+  } finally { console.error = error; store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a visitor can have the news read again, at most once a minute for all of them', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repre-refresh-'));
+  const store = openStore(dir);
+  let clock = 1_000_000_000_000; let posts = [post(1, 1)]; let asked = []; let answer = () => {};
+  const fetch = async (url) => { asked.push(new URL(url).pathname); await answer(url); return new Response(url.includes('asatorina') ? BLOG : url.includes('recruitment') ? TOWNS : url.includes('community') ? community(posts, 30)(url) : UPDATES); };
+  const { read, refresh } = createFeed({ store, fetch, now: () => clock, wait: 40 });
+  const ids = (data) => data.community.map((p) => p.id);
+  const { error } = console; console.error = () => {};
+  try {
+    await read();
+    posts = [post(2, 2), ...posts]; asked = [];
+    clock += 59_000;
+    assert.deepEqual([ids(await refresh()), asked], [['1'], []], 'what was just read is given as it is');
+    clock += 1000;
+    const both = await Promise.all([refresh(), refresh()]);
+    assert.deepEqual([both.map(ids), both[0].stale, asked.sort()], [[['2', '1'], ['2', '1']], [], ['/api/community/posts', '/updates']], 'two at once share one round, and only the news is read');
+    assert.equal(both[0].town.name, '千年科技');
+
+    clock += 60_000; asked = []; posts = [post(3, 3), ...posts];
+    answer = (url) => { if (url.includes('community')) throw new Error('down'); };
+    const failed = await refresh();
+    assert.deepEqual([ids(failed), failed.stale], [['2', '1'], ['community']], 'the old stays, and it is said that it is old');
+    clock += 1000; asked = [];
+    assert.deepEqual([(await refresh()).stale, asked], [['community'], []], 'a failure is not repeated by clicking');
+
+    clock += 60_000;
+    let release; answer = (url) => url.includes('community') && new Promise((resolve) => { release = resolve; });
+    assert.deepEqual((await refresh()).stale, ['community'], 'a slow answer is not waited for without end');
+    release();
+    await new Promise((r) => { setTimeout(r, 20); });
+    const late = await refresh();
+    assert.deepEqual([ids(late), late.stale], [['3', '2', '1'], []], 'it is there for the next one');
   } finally { console.error = error; store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -144,6 +179,10 @@ test('notices are written in the console, shown on the page and kept in exports'
     assert.deepEqual([await pictures('/'), await pictures('/console')], [true, false], "pictures from the official site are for the public page only");
     const feed = await fetch(`${base}/api/feed`);
     assert.deepEqual([feed.status, await feed.json()], [200, { town: null, updates: null, community: null, policies: null }]);
+    const again = await fetch(`${base}/api/feed`, { method: 'POST' });
+    const news = await again.json();
+    assert.deepEqual([again.status, again.headers.get('cache-control'), news.notices.map((n) => n.title), news.stale], [200, 'no-store', ['新', '改过'], ['updates', 'community']], 'a refresh brings the notices too');
+    assert.equal((await fetch(`${base}/api/feed`, { method: 'PUT' })).status, 405);
   } finally {
     console.error = error;
     app.server.closeAllConnections();

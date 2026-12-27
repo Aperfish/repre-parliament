@@ -221,6 +221,8 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     if (path.startsWith('/api/console/')) return consoleApi(req, res, url, path.slice('/api/console/'.length));
     const accountRoute = accounts.route(path);
     if (accountRoute) return accountRoute(req, res, url);
+    // Asked for with POST, so that browsers also drop the copy of GET /api/feed they may hold.
+    if (path === '/api/feed' && req.method === 'POST') return sendJson(res, 200, { notices: store.state().notices, ...(await feed.refresh()) });
     if (!['GET', 'HEAD'].includes(req.method)) throw new HttpError(405, '不支持的请求方式');
 
     if (path === '/' || path === '/index.html') return sendPage(req, res);
@@ -230,7 +232,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       });
     }
     if (path === '/api/parliament') return sendJson(res, 200, { ...houseState(), updatedAt: store.updatedAt() }, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
-    if (path === '/api/feed') return sendJson(res, 200, await feed(), { 'Cache-Control': 'public, max-age=120' });
+    if (path === '/api/feed') return sendJson(res, 200, await feed.read(), { 'Cache-Control': 'public, max-age=120' });
     if (path === '/healthz') { store.updatedAt(); return send(res, 200, 'ok', { 'Content-Type': 'text/plain' }); }
 
     const icon = path.match(/^\/avatar\/([0-9a-f]{32})\.png$/);

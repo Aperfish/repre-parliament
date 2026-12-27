@@ -5,6 +5,8 @@ const OFFICIAL = 'https://zenoxs.cn';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const RETRY = 5 * MINUTE;
+const AGAIN = MINUTE; // between two rounds that visitors ask for, all of them together
+const NEWS = ['updates', 'community']; // what they can ask for
 const WAIT = 8000;
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_PAGES = 40; // of the community, 30 posts each
@@ -133,6 +135,7 @@ function showCommunity({ posts }, members) {
 }
 
 export function createFeed({ store, fetch = globalThis.fetch, now = Date.now, wait = WAIT, pause }) {
+  const within = (jobs, ms) => Promise.race([Promise.all(jobs), new Promise((resolve) => { setTimeout(resolve, ms).unref(); })]);
   const town = () => store.state().settings.town;
   const blog = () => store.state().settings.homeUrl;
   const members = () => store.state().factions.flatMap((f) => f.members);
@@ -163,13 +166,18 @@ export function createFeed({ store, fetch = globalThis.fetch, now = Date.now, wa
       console.error(new Date().toISOString(), `feed ${key}:`, error.message);
     }
   };
-  const refresh = (key) => {
+  const renew = (key) => {
     if (!pending.has(key)) pending.set(key, load(key).finally(() => pending.delete(key)));
     return pending.get(key);
   };
 
+  const shown = () => Object.fromEntries(Object.entries(sources).map(([key, { on, about, show = (data) => data }]) => {
+    const known = on && !on() ? null : store.getFeed(key);
+    return [key, known?.data && known.about === about?.() ? show(known.data) : null];
+  }));
+
   /** Everything known now. Old data is returned at once and renewed behind it; only what is missing is waited for. */
-  return async function read() {
+  const read = async () => {
     const missing = [];
     for (const [key, { on, every, about }] of Object.entries(sources)) {
       if (on && !on()) continue;
@@ -177,13 +185,22 @@ export function createFeed({ store, fetch = globalThis.fetch, now = Date.now, wa
       const usable = known && known.about === about?.();
       if (usable && now() - known.at < every) continue;
       if (now() - (failedAt.get(key) ?? -Infinity) < RETRY) continue;
-      const job = refresh(key);
+      const job = renew(key);
       if (!usable) missing.push(job);
     }
-    if (missing.length) await Promise.race([Promise.all(missing), new Promise((resolve) => { setTimeout(resolve, wait).unref(); })]);
-    return Object.fromEntries(Object.entries(sources).map(([key, { on, about, show = (data) => data }]) => {
-      const known = on && !on() ? null : store.getFeed(key);
-      return [key, known?.data && known.about === about?.() ? show(known.data) : null];
-    }));
+    if (missing.length) await within(missing, wait);
+    return shown();
   };
+
+  /** The news read again because a visitor asked, unless that was just done. `stale` names what could not be renewed. */
+  const refresh = async () => {
+    const since = now() - AGAIN;
+    const due = NEWS.filter((key) => Math.max(store.getFeed(key)?.at ?? 0, failedAt.get(key) ?? 0) <= since);
+    // One that is still running when the time is up goes on, and the next round shows it.
+    for (const key of due) renew(key);
+    await within(NEWS.map((key) => pending.get(key)), 2 * wait);
+    return { ...shown(), stale: NEWS.filter((key) => pending.has(key) || failedAt.has(key)) };
+  };
+
+  return { read, refresh };
 }
