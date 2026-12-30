@@ -125,12 +125,14 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     send(res, 200, html, { 'Content-Type': TYPES['.html'], ...headers });
   };
 
-  const sendHouse = (req, res) => {
+  const sendHouse = async (req, res) => {
     const state = houseState();
     const { title, subtitle } = state.settings;
     const seats = state.factions.reduce((n, f) => n + f.members.length, 0);
     const { machines, ...list } = store.listMachines();
-    const works = { ...list, machines: machines.map(({ guide, builder, ...machine }) => machine) }; // the rest is told on their own page
+    const { places } = await feed.read(['places'], 0); // never waits
+    // The rest is told on their own page.
+    const works = { ...list, machines: machines.map(({ guide, builder, ...machine }) => machine), places: (places ?? []).filter((p) => p.kind === 'landmark') };
     return sendPage(req, res, '/index.html', { state: { ...state, works }, title: [title, subtitle].filter(Boolean).join(' - '), description: `${subtitle || title}，共 ${seats} 席。点击席位查看成员的官网档案。` });
   };
   const sendMachines = async (req, res) => {

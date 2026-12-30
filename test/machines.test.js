@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { createFakeBlog } from '../dev/fake-blog.js';
-import { lengthOf } from '../public/chart.js';
+import { clip, lengthOf } from '../public/chart.js';
 import { ITEMS, guess, itemOf, pictureOf } from '../public/items.js';
 import { mapUrl, readPlace, way } from '../public/place.js';
 import { snap } from '../public/terrain.js';
@@ -161,6 +161,15 @@ test('the land covers the worlds, and what is listed is there', () => {
   assert.ok(at('world_the_end', 64, 4312, 9000) >= SEA, 'nothing around it');
 });
 
+test('a line to a neighbour out of sight ends at the edge of the map', () => {
+  const frame = [0, 0, 100, 50];
+  assert.deepEqual(clip([10, 10], [90, 40], frame), [[10, 10], [90, 40]], 'all of it in sight');
+  assert.deepEqual(clip([50, 25], [250, 25], frame), [[50, 25], [100, 25]]);
+  assert.deepEqual(clip([50, 25], [50, -175], frame), [[50, 25], [50, 0]]);
+  assert.deepEqual(clip([50, 25], [150, 125], frame), [[50, 25], [75, 50]]);
+  assert.equal(clip([-10, -10], [-5, 60], frame), null);
+});
+
 test('scales on which pictures fit the screen, and round lengths for the ruler', () => {
   globalThis.devicePixelRatio = 1.5;
   for (const s of [0.0026, 0.0126, 0.05, 0.31, 1.7, 4]) {
@@ -244,6 +253,7 @@ test('the front page has what its map and its list of goods need, and no more', 
   const { works } = JSON.parse((await (await net(site)).text()).match(/id="state">(.*?)<\/script>/s)[1]);
   assert.deepEqual([works.zones, works.phomes], [listed.zones, listed.phomes]);
   assert.deepEqual(works.machines, listed.machines.map(({ guide, builder, ...machine }) => machine));
+  assert.ok(works.places.every((p) => p.kind === 'landmark' && p.name && p.points.length === 1), 'of what players marked only the landmarks');
   assert.ok(!('works' in await (await net(`${site}/api/parliament`)).json()));
 });
 

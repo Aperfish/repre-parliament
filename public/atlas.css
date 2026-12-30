@@ -25,7 +25,6 @@
 .atlas :is(button, a) { touch-action: manipulation; }
 .atlas :focus-visible { outline: 2px solid var(--ark-signal); outline-offset: -3px; }
 .atlas .pin:focus-visible { outline-offset: 3px; }
-.pin { filter: drop-shadow(0 2px 0 rgb(0 0 0 / .55)); }
 .pin .tile { position: absolute; left: 0; top: 0; width: 44px; height: 44px; background: var(--ark-ink); clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%, 0 9px); }
 .pin .tile::before { content: ''; position: absolute; inset: 2px; background: var(--ark-paper); clip-path: inherit; }
 .pin .tile > * { position: relative; }

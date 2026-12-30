@@ -53,7 +53,7 @@ function room() {
   return wide.matches ? [map.clientWidth * 0.18, cut + 128, 150, cut * 0.6 + 60] : [64, 128, 84, 40];
 }
 function prepare() {
-  atlas = createAtlas(map, { places: [], all: [...zones, ...machines], picture, hrefOf: ({ id }) => `${PAGE}#${id}`, room });
+  atlas = createAtlas(map, { places: state.works.places, all: [...zones, ...machines], picture, hrefOf: ({ id }) => `${PAGE}#${id}`, room });
   atlas.show([...zones, ...machines]);
   // The other page is fetched ahead, so that going there is one movement and no wait. Its files go into the cache by
   // plain requests, as Safari does not know the link that fetches the page itself.

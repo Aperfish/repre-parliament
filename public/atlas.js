@@ -11,6 +11,7 @@ const CLOSE = 46; // pins nearer to each other than this many pixels are drawn a
 // A vertical neighbour also needs room for the stem and the diamond beneath the picture.
 const separation = (dx, dz) => Math.hypot(dx, dz * CLOSE / 66);
 const FLIGHT = 520;
+const [AROUND, SOME, GROWTH] = [20_000, 3, 300]; // blocks that still count as close by, how many of a kind are shown, ms their lines take to grow
 const KEYS = {
   world: [['#345f82', '海洋'], [COLORS.grass, '草地'], [COLORS.forest, '森林'], [COLORS.sand, '沙地'], [COLORS.mesa, '恶地'], [COLORS.snow, '积雪']],
   world_nether: [[COLORS.wastes, '荒地'], [COLORS.crimson, '绯红森林'], [COLORS.warped, '诡异森林'], [COLORS.basalt, '玄武岩'], [COLORS.soul, '灵魂沙']],
@@ -46,6 +47,8 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   let machines = [];
   let world = from?.world ?? 'world';
   let picked = null;
+  let aimed = null; // the pin under the pointer, or with the keyboard on it
+  let looked = { id: null, since: 0, to: [] }; // the one whose surroundings are shown
   let view = from && { x: from.x, z: from.z, s: from.s }; // the middle, and pixels per block
   let group = from?.group;
   let held = from ? performance.now() + HOLD : 0;
@@ -86,6 +89,12 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     const node = el(`${href ? 'a' : 'button'}.pin${one ? '' : '.many'}`, { ...(href ? { href } : { type: 'button' }), 'aria-label': one ? first.name : `${zone ? `${zone.name}，` : ''}${summary}：${makes}`, onclick: !href && (() => (one ? onpick(first.id) : open(members))) },
       el('i.spot'), el(zone ? 'span.tile.zone-pin' : 'span.tile', {}, picture(zone ?? own.find((m) => m.items.length) ?? first, one ? 32 : 24), !one && el('b', { text: zone ? count : members.length })), el('span.name', {}, el('strong', { text: name }), makes && el('small', { text: makes })));
     if (href && !target) node.dataset.group = key;
+    if (one) {
+      const aim = (id) => { if (aimed === id || stage.classList.contains('held')) return; aimed = id; draw(); };
+      node.addEventListener('pointerenter', ({ pointerType }) => { if (pointerType === 'mouse') aim(first.id); });
+      node.addEventListener('focus', () => { if (node.matches(':focus-visible')) aim(first.id); });
+      for (const type of ['pointerleave', 'blur']) node.addEventListener(type, () => { if (aimed === first.id) aim(null); });
+    }
     node.dataset.status = one ? first.status ?? 'on' : 'on';
     pins.set(key, node);
     board.append(node);
@@ -101,6 +110,28 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   /** Of the name, measured once: it is asked for at every step of a movement. */
   let widths = new WeakMap();
   const widthOf = (node) => { if (!widths.has(node)) widths.set(node, node.lastChild.offsetWidth); return widths.get(node); };
+  /** The machines and landmarks nearest to one machine. A zone and what stands in it are not neighbours. */
+  function around(m) {
+    const by = (list) => list.map((one) => ({ ...one, far: Math.round(Math.hypot(one.x - m.place.x, one.z - m.place.z)) })).filter((one) => one.far > 0 && one.far <= AROUND).sort((a, b) => a.far - b.far).slice(0, SOME);
+    return [
+      ...by(residents().filter((o) => o !== m && o.zoneId !== m.id && m.zoneId !== o.id).map(({ id, name, place: { x, z } }) => ({ id, name, x, z }))),
+      ...by(places.filter((p) => p.world === world && p.kind === 'landmark').map(({ name, points: [[x, z]] }) => ({ name, x, z, landmark: true }))),
+    ];
+  }
+  let growing = 0;
+  function surroundings(plates) {
+    const m = here().find((one) => one.id === aimed) ?? here().find((one) => one.id === picked);
+    if (m?.id !== looked.id) looked = { id: m?.id ?? null, since: performance.now(), to: m ? around(m) : [] };
+    if (!looked.to.length) return null;
+    const now = performance.now();
+    if (now < held) { // not while one page turns into the other
+      growing ||= setTimeout(() => { growing = 0; draw(); }, held - now);
+      return null;
+    }
+    const t = still.matches ? 1 : Math.min(1, (now - Math.max(looked.since, held)) / GROWTH);
+    if (t < 1) growing ||= requestAnimationFrame(() => { growing = 0; draw(); });
+    return { from: m.place, to: looked.to.map((one) => ({ ...one, named: plates.has(one.id) })), reach: 1 - (1 - t) ** 3 };
+  }
   function draw() {
     const [w, h] = size();
     if (!w || !h) return;
@@ -110,6 +141,7 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     const taken = [];
     const covered = coveredBy();
     const used = new Set();
+    const plates = new Set(); // whose names are to be read
     const chosen = (g) => g.members.some((m) => m.id === picked);
     for (const g of groups) taken.push([g.x - 23, g.y - 60, g.x + 23, g.y + 7]);
     // The chosen one gets its name first; then the others, to the right or to the left of their picture.
@@ -126,14 +158,14 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
       const left = side === 1 || (side < 0 && g.x > w / 2);
       node.classList.toggle('left', left);
       node.classList.toggle('mute', side < 0 && !chosen(g));
-      if (side >= 0 || chosen(g)) taken.push(sides[left ? 1 : 0]);
+      if (side >= 0 || chosen(g)) { taken.push(sides[left ? 1 : 0]); if (g.members.length === 1) plates.add(g.members[0].id); }
     }
     for (const [key, node] of pins) if (!used.has(key)) { node.remove(); pins.delete(key); }
     const ratio = terrain.draw({ world, ...view }, [w, h], scaling);
     const shown = new Set(machines);
     drawChart(terrain.pen, ratio, [w, h], view, {
       places: places.filter((p) => p.world === world), others: residents().filter((m) => !shown.has(m)).map((m) => m.place),
-      picked: here().find((m) => m.id === picked)?.place, rulers: !hrefOf, taken: [...taken, ...covered],
+      picked: here().find((m) => m.id === picked)?.place, rulers: !hrefOf, taken: [...taken, ...covered], near: surroundings(plates),
     });
     if (!hrefOf && lastScale !== view.s) {
       lastScale = view.s;
@@ -311,6 +343,11 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
       if (!view) return;
       const inside = m.zone ? here().filter((o) => o.zoneId === id) : [];
       if (inside.length) { fit([m, ...inside]); return; }
+      // Close enough to tell its neighbours apart. What is much further off than the nearest is only pointed to.
+      const near = around(m);
+      const most = Math.max(400, 8 * Math.min(...near.map((o) => o.far)));
+      const seen = near.filter((o) => o.far <= most).map(({ x, z }) => ({ place: { x, z } }));
+      if (seen.length) { fit([m, ...seen]); return; }
       const [w, h] = size();
       const [x, y] = [(m.place.x - view.x) * view.s + w / 2, (m.place.z - view.z) * view.s + h / 2];
       const next = Math.min(...here().filter((o) => o !== m).map((o) => separation(o.place.x - m.place.x, o.place.z - m.place.z)).filter((d) => d * NEAR > CLOSE), Infinity);

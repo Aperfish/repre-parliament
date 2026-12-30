@@ -1,5 +1,5 @@
-// What is drawn over the land: the crosses of the grid, what players marked on the server's own map, rulers along two
-// edges, and lines from the chosen machine to its coordinates on them.
+// What is drawn over the land: the crosses of the grid, what players marked on the server's own map, thin lines from the
+// machine one looks at to what is close to it, rulers along two edges, and lines to its coordinates on them.
 export const RULER = 24; // pixels
 const [SIGNAL, INK] = ['#fffa00', '#191919'];
 const nice = (rough) => { const ten = 10 ** Math.floor(Math.log10(rough)); return ten * [1, 2, 5, 10].find((n) => n * ten >= rough); };
@@ -7,11 +7,75 @@ export const hits = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] 
 /** The largest round number of blocks that takes at most this many pixels. */
 export const lengthOf = (pixels, s) => { const ten = 10 ** Math.floor(Math.log10(pixels / s)); return ten * [5, 2, 1].find((n) => n * ten * s <= pixels); };
 
+const INKED = 'rgb(25 25 25 / .6)';
+const TAG = 18; // pixels a name with a distance is high
+const TYPE = "Oxanium, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif";
+/** The line from `a` to `b` as far as it runs inside the frame, or null. */
+export function clip([ax, ay], [bx, by], [left, top, right, bottom]) {
+  let [from, to] = [0, 1];
+  for (const [p, d, low, high] of [[ax, bx - ax, left, right], [ay, by - ay, top, bottom]]) {
+    if (!d) { if (p < low || p > high) return null; continue; }
+    const [t, u] = [(low - p) / d, (high - p) / d];
+    from = Math.max(from, Math.min(t, u));
+    to = Math.min(to, Math.max(t, u));
+  }
+  return from < to ? [[ax + (bx - ax) * from, ay + (by - ay) * from], [ax + (bx - ax) * to, ay + (by - ay) * to]] : null;
+}
+/**
+ * Thin lines from one place to those close to it: whole ones to machines, dotted ones to landmarks. `reach` is how far
+ * they have grown. What is out of sight gets a line to the edge, with its name there. Gives back what is still to be
+ * written, as the lines must lie under all names: each with a function from its width to where it may stand.
+ */
+function connect(pen, { from, to, reach }, px, py, frame, edges, taken) {
+  const a = [px(from.x), py(from.z)];
+  if (a[0] < frame[0] || a[1] < frame[1] || a[0] > frame[2] || a[1] > frame[3]) return [];
+  const words = [];
+  for (const one of to) {
+    const b = [px(one.x), py(one.z)];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (long < 26) continue; // they stand together on this scale
+    const [ux, uy] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    const inside = b[0] > frame[0] && b[1] > frame[1] && b[0] < frame[2] && b[1] < frame[3];
+    if (!inside && !edges) continue;
+    const end = inside ? [b[0] - ux * 9, b[1] - uy * 9] : clip(a, b, frame)[1];
+    const start = [a[0] + ux * 11, a[1] + uy * 11];
+    const tip = [start[0] + (end[0] - start[0]) * reach, start[1] + (end[1] - start[1]) * reach];
+    pen.beginPath();
+    pen.moveTo(...start);
+    pen.lineTo(...tip);
+    pen.strokeStyle = INKED;
+    pen.lineWidth = 3;
+    pen.stroke();
+    if (one.landmark) pen.setLineDash([2, 3]);
+    pen.strokeStyle = '#fffff2';
+    pen.lineWidth = 1;
+    pen.stroke();
+    pen.setLineDash([]);
+    if (reach < 1) continue;
+    if (inside) { // a small frame around where it ends
+      for (const [colour, width] of [[INKED, 3], ['#fffff2', 1]]) { pen.strokeStyle = colour; pen.lineWidth = width; pen.strokeRect(Math.round(b[0]) - 8.5, Math.round(b[1]) - 8.5, 17, 17); }
+      taken.push([b[0] - 9, b[1] - 9, b[0] + 9, b[1] + 9]);
+    }
+    const far = `${one.far} 格`;
+    const middle = ([x, y]) => (wide) => [x - wide / 2, y - TAG / 2];
+    const along = (t) => middle([start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t]);
+    const [x, y] = b;
+    if (inside && one.named) words.push({ text: far, spots: [along(0.5), along(0.36), along(0.64)] }); // the pin has its name
+    else if (inside) words.push({ text: `${one.name}　${far}`, name: one.name, spots: [() => [x + 12, y - TAG / 2], (wide) => [x - 12 - wide, y - TAG / 2], (wide) => [x - wide / 2, y + 12], (wide) => [x - wide / 2, y - 12 - TAG], ...[y - 12 - TAG, y + 12].flatMap((level) => [(wide) => [Math.min(x - 9, frame[2] - wide), level], (wide) => [Math.max(x + 9 - wide, frame[0]), level]])] });
+    else words.push({ text: `${one.name}　${far}`, spots: [0, 46, 92, 150].map((back) => (wide) => {
+      const own = Math.min(wide / 2 / Math.max(Math.abs(ux), 1e-3), TAG / 2 / Math.max(Math.abs(uy), 1e-3)) + back; // so far from the edge that it just lies on the map
+      return own < long - 30 ? middle([end[0] - ux * own, end[1] - uy * own])(wide) : [-1, -1];
+    }) });
+  }
+  return words;
+}
+
 /**
  * `others` are machines of this world that have no pin just now, `picked` is where the chosen one stands. `taken` are
- * the places already covered by pins; names that would lie under them are left out.
+ * the places already covered by pins; names that would lie under them are left out. `near` is { from, to, reach }: the
+ * machine one looks at, what is close to it with how `far` that is, and how much of the lines to it is drawn.
  */
-export function drawChart(pen, ratio, [w, h], { x, z, s }, { places, others, picked, rulers, taken }) {
+export function drawChart(pen, ratio, [w, h], { x, z, s }, { places, others, picked, rulers, taken, near }) {
   const px = (v) => (v - x) * s + w / 2;
   const py = (v) => (v - z) * s + h / 2;
   const sharp = (v) => Math.round(v * ratio) / ratio + 0.5 / ratio;
@@ -63,13 +127,27 @@ export function drawChart(pen, ratio, [w, h], { x, z, s }, { places, others, pic
   pen.strokeStyle = '#f4f3ea';
   pen.lineWidth = 1.5;
   for (const m of others) { const [a, b] = [Math.round(px(m.x)), Math.round(py(m.z))]; pen.fillRect(a - 3, b - 3, 6, 6); pen.strokeRect(a - 3, b - 3, 6, 6); }
-  pen.font = "400 12px Oxanium, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif";
+  const words = near ? connect(pen, near, px, py, [6, 6, right - 6, bottom - 6], rulers, taken) : [];
   pen.textAlign = 'left';
   pen.textBaseline = 'middle';
+  const free = (box) => box[0] >= 0 && box[1] >= 0 && box[2] <= right && box[3] <= bottom && !taken.some((r) => hits(r, box));
+  pen.font = `500 12px ${TYPE}`;
+  for (const { text, spots } of words) {
+    const wide = Math.ceil(pen.measureText(text).width) + 14;
+    const box = spots.map((spot) => spot(wide).map(Math.round)).map(([a, b]) => [a, b, a + wide, b + TAG]).find(free);
+    if (!box) continue;
+    taken.push(box);
+    pen.fillStyle = INK;
+    pen.fillRect(box[0], box[1], wide, TAG);
+    pen.fillStyle = '#fcfbef';
+    pen.fillText(text, box[0] + 7, box[1] + TAG / 2 + 0.5);
+  }
+  const told = new Set(words.map((one) => one.name));
+  pen.font = `400 12px ${TYPE}`;
   for (const [a, b, name] of names) {
-    const words = [a + 8, b - 8, a + 14 + pen.measureText(name).width, b + 8];
-    if (words[0] < 0 || words[1] < 0 || words[2] > right || words[3] > bottom || taken.some((r) => hits(r, words))) continue;
-    taken.push(words);
+    const box = [a + 8, b - 8, a + 14 + pen.measureText(name).width, b + 8];
+    if (told.has(name) || !free(box)) continue;
+    taken.push(box);
     pen.strokeStyle = INK;
     pen.lineWidth = 3.5;
     pen.lineJoin = 'round';
