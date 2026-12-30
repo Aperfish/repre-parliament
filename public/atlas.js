@@ -3,6 +3,7 @@
 import { RULER, drawChart, hits, lengthOf } from './chart.js';
 import { el } from './common.js';
 import { WORLDS, mapUrl } from './place.js';
+import { createSurvey } from './survey.js';
 import { COLORS, VOID, WATER } from './terrain-make.js';
 import { createTerrain, snap } from './terrain.js';
 
@@ -32,6 +33,7 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const land = el('canvas.land', { 'aria-hidden': 'true' });
   const terrain = createTerrain(land, () => draw());
+  const survey = createSurvey(() => draw());
   const board = el('div.pins');
   const stage = el('div.plan', { tabindex: hrefOf ? null : 0, role: 'group', 'aria-label': hrefOf ? '机器位置图' : '机器位置图，方向键移动，加减号缩放' }, land, board);
   const worlds = el('div.worlds', { role: 'group', 'aria-label': '选择世界' });
@@ -162,6 +164,7 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     }
     for (const [key, node] of pins) if (!used.has(key)) { node.remove(); pins.delete(key); }
     const ratio = terrain.draw({ world, ...view }, [w, h], scaling);
+    survey(terrain.pen, ratio, [w, h], { world, ...view });
     const shown = new Set(machines);
     drawChart(terrain.pen, ratio, [w, h], view, {
       places: places.filter((p) => p.world === world), others: residents().filter((m) => !shown.has(m)).map((m) => m.place),
@@ -323,14 +326,15 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   }
 
   return {
-    /** Gives these machines pins, the others only a dot. The view stays unless one of them would be out of sight. */
+    /** Gives these machines pins, the others only a dot. The view stays if they had them already, or if all are in sight. */
     show(list, where = world) {
+      const same = view && list.length === machines.length && list.every((m, i) => m === machines[i]);
       machines = list;
       if (where !== world) { visit(where); return; }
       drawWorlds();
       if (!here().length && list.length) { visit(Object.keys(WORLDS).map((k) => [list.filter((m) => m.place.world === k).length, k]).sort(([a], [b]) => b - a)[0][1]); return; }
       const [w, h] = size();
-      if (view && here().some((m) => Math.abs(m.place.x - view.x) * view.s > w / 2 || Math.abs(m.place.z - view.z) * view.s > h / 2)) fit(); else draw();
+      if (!same && view && here().some((m) => Math.abs(m.place.x - view.x) * view.s > w / 2 || Math.abs(m.place.z - view.z) * view.s > h / 2)) fit(); else draw();
       expand(group);
       group = null;
     },

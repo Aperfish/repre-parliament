@@ -4,11 +4,14 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
-import { gunzipSync } from 'node:zlib';
+import { deflateRawSync, gunzipSync } from 'node:zlib';
+import { decode } from '../dev/block-colors.mjs';
 import { createFakeBlog } from '../dev/fake-blog.js';
+import { readRegion } from '../dev/xaero-region.mjs';
 import { clip, lengthOf } from '../public/chart.js';
 import { ITEMS, guess, itemOf, pictureOf } from '../public/items.js';
 import { mapUrl, readPlace, way } from '../public/place.js';
+import { SURVEYS } from '../public/survey.js';
 import { snap } from '../public/terrain.js';
 import { COLORS, OUTSIDE, SEA, SIDE, SQUARES, TILE, rounded, roundedField, trace } from '../public/terrain-make.js';
 import THERE from '../public/terrain-tiles.js';
@@ -335,4 +338,40 @@ test('a visitor sends one in, an editor lets it through or not, and the visitor 
   assert.equal((await mine(cookie, 'DELETE', 'machine', { id: third.id })).body.machines.length, 2);
   for (let i = 0; i < 27; i += 1) assert.equal((await mine(cookie, 'POST', 'machine', { ...good, name: `n${i}` })).status, 200);
   assert.match((await mine(cookie, 'POST', 'machine', good)).body.error, /一天最多/);
+});
+
+test('every surveyed place has a picture with one pixel for a block, whole in the middle and dissolving at the rim', () => {
+  for (const { file, world, x, z, w, h } of SURVEYS) {
+    const picture = decode(readFileSync(new URL(`../public/survey/${file}`, import.meta.url)));
+    assert.deepEqual([picture.w, picture.h], [w, h], file);
+    assert.ok(world in THERE && Math.abs(x) < SIDE / 2 && Math.abs(z) < SIDE / 2, `${file} lies in the world`);
+    const opaque = (i, j) => picture.data[(j * w + i) * 4 + 3] === 255;
+    assert.ok(!opaque(0, 0) && !opaque(w - 1, h - 1), 'nothing hard at the corners');
+    for (let j = 24; j < h - 24; j += 1) for (let i = 24; i < w - 24; i += 1) if (!opaque(i, j)) assert.fail(`${file} has a hole at ${x + i}, ${z + j}`);
+  }
+});
+
+test('a region of the map of Xaero is read block by block, with what one sees through and the biome', () => {
+  const int = (v) => { const b = Buffer.alloc(4); b.writeInt32BE(v); return b; };
+  const text = (v) => { const b = Buffer.alloc(2); b.writeUInt16BE(Buffer.byteLength(v)); return Buffer.concat([b, Buffer.from(v)]); };
+  const block = (name) => Buffer.concat([Buffer.from([10, 0, 0, 8]), text('Name'), text(name), Buffer.from([0])]);
+  const height = (y) => (y & 255) << 12 | (y >> 8 & 15) << 25;
+  const parts = [Buffer.from([255]), int(7 << 16 | 8), Buffer.from([2 << 4 | 1])]; // one chunk of 64 blocks, in it one of 16
+  // The first column brings a new block, water over it and a new biome; the second takes up the same; the rest is grass.
+  parts.push(int(1 | 0x200000 | 2 | 0x100000 | 0x400000 | height(-12)), block('minecraft:sand'), Buffer.from([1]), int(3 << 11), text('minecraft:ocean'));
+  parts.push(int(1 | 0x100000 | height(300)), int(0), int(0));
+  for (let i = 2; i < 256; i += 1) parts.push(int(height(64)));
+  parts.push(Buffer.alloc(6), ...Array.from({ length: 15 }, () => int(-1)));
+  const packed = deflateRawSync(Buffer.concat(parts));
+  const name = Buffer.from('region.xaero');
+  const [local, central, end] = [Buffer.alloc(30), Buffer.alloc(46), Buffer.alloc(22)];
+  local.writeUInt16LE(name.length, 26);
+  central.writeUInt16LE(8, 10); central.writeUInt32LE(packed.length, 20); central.writeUInt16LE(name.length, 28);
+  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 10); end.writeUInt32LE(30 + name.length + packed.length, 16);
+  const columns = new Map();
+  readRegion(Buffer.concat([local, name, packed, central, name, end]), (x, z, column) => { columns.set(`${x} ${z}`, column); });
+  assert.equal(columns.size, 256);
+  assert.deepEqual(columns.get('128 64'), { state: { Name: 'minecraft:sand' }, height: -12, biome: 'minecraft:ocean', over: [{ state: { Name: 'minecraft:water' }, deep: 3 }] });
+  assert.deepEqual(columns.get('128 65'), { state: { Name: 'minecraft:sand' }, height: 300, biome: 'minecraft:ocean', over: [] });
+  assert.deepEqual(columns.get('143 79'), { state: { Name: 'minecraft:grass_block' }, height: 64, biome: null, over: [] });
 });
