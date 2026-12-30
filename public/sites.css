@@ -1,0 +1,62 @@
+/* 机器 on the home page: a black sheet over the news, and out of its slanted edge the map of the machines. */
+.sites {
+  position: relative; z-index: 3; margin-top: calc(-1 * var(--cut)); padding-top: var(--cut); background: var(--ink);
+  clip-path: polygon(0 0, 100% var(--cut), 100% 100%, 0 100%); scroll-margin-top: calc(-1 * var(--cut) - 8px);
+}
+.sites-in { position: relative; display: grid; align-content: center; justify-items: start; gap: 22px; }
+.sites h2 { font-size: clamp(46px, 5.4vw, 84px); line-height: 1; white-space: nowrap; }
+.sum { max-width: 24em; font-size: clamp(16px, 1.25vw, 19px); line-height: 1.7; color: var(--paper); text-wrap: pretty; }
+.wants h3 { font: 600 15px/1.4 var(--body); }
+.wants ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.wants a { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 5px 15px 5px 6px; border: 1px solid #4a595f; color: var(--paper); font-size: 15px; line-height: 1.2; white-space: nowrap; text-decoration: none; transition: color .18s, border-color .18s, transform .12s; }
+.wants a:not(:has(img)) { padding-left: 15px; }
+.wants .item { box-sizing: content-box; padding: 3px; background: #dfe5e6; } /* gunpowder and obsidian are black themselves */
+.wants a::before { content: ''; position: absolute; z-index: -1; inset: -1px -20px -1px -1px; background: var(--signal); clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%); transform: translateX(-101%); transition: transform .38s var(--ease); }
+.wants a:active { transform: translate(2px, 0); }
+.wants a:focus-visible { color: var(--ink); border-color: var(--signal); }
+.wants a:focus-visible::before { transform: none; }
+@media (hover: hover) and (pointer: fine) {
+  .wants a:hover { color: var(--ink); border-color: var(--signal); }
+  .wants a:hover::before { transform: none; }
+}
+.enter { min-height: 58px; margin-top: 10px; padding-inline: 38px; font-size: 18px; }
+
+.sites .atlas { overflow: hidden; background: #10181c; }
+.sites .plan { cursor: default; touch-action: auto; }
+.sites .axis { display: none; }
+.sites .pin { text-decoration: none; }
+
+/* The map is uncovered from the slanted edge on, and the pins drop onto it. */
+.motion .sites .atlas.reveal { opacity: 1; transform: none; }
+.motion .sites .atlas.reveal:not(.seen) { clip-path: polygon(100% 0, 100% 0, calc(100% - var(--lean)) 100%, calc(100% - var(--lean)) 100%); }
+.motion .sites .atlas.seen { transition: clip-path .95s cubic-bezier(.62, 0, .12, 1); }
+.landing .pin .tile { animation: land .5s calc(.5s + var(--n, 0) * 70ms) var(--ease) backwards; }
+.landing .pin .name { animation: fade .3s calc(.7s + var(--n, 0) * 70ms) backwards; }
+.landing .pin:nth-child(2) { --n: 1; } .landing .pin:nth-child(3) { --n: 2; } .landing .pin:nth-child(4) { --n: 3; } .landing .pin:nth-child(5) { --n: 4; } .landing .pin:nth-child(n + 6) { --n: 5; }
+/* Not when one comes back to it from the page of the machines: then it was there all along. */
+.motion.arriving .sites .reveal { opacity: 1; transform: none; transition: none; }
+.motion.arriving .sites .atlas.reveal:not(.seen) { clip-path: var(--window); }
+.arriving .landing .pin > * { animation: none; }
+@keyframes land { from { opacity: 0; transform: translateY(-34px); } }
+
+@media (min-width: 1100px) and (min-height: 640px) {
+  .sites-in { width: 40%; min-height: calc(100svh - var(--bar)); padding: 40px 0 calc(var(--cut) + 30px) var(--side); }
+  .sites .atlas { position: absolute; inset: 0 0 0 auto; width: 60%; clip-path: var(--window); }
+  .sites .worlds { inset: calc(var(--cut) + 24px) var(--side) auto auto; }
+}
+@media (max-width: 1099px), (max-height: 639px) {
+  .sites { display: grid; gap: 18px; padding-bottom: calc(var(--cut) + 40px); }
+  .sites-in { display: contents; } /* so that the map can stand between the words */
+  .sites-in > * { margin-inline: var(--side); }
+  .sites h2 { margin-top: 34px; }
+  .sites .atlas { position: relative; order: 1; height: clamp(280px, 46svh, 480px); }
+  .wants, .enter { order: 2; }
+  .enter { justify-self: start; }
+  .sites .worlds { top: 12px; left: 12px; }
+}
+@media (max-width: 760px) {
+  .wants li:nth-child(n + 9):not(:last-child) { display: none; }
+  .worlds button { padding: 0 12px; }
+  .enter { justify-self: stretch; }
+}
+@media (prefers-reduced-motion: reduce) { .motion .sites .atlas.reveal:not(.seen) { clip-path: none; } }

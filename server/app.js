@@ -129,7 +129,9 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const state = houseState();
     const { title, subtitle } = state.settings;
     const seats = state.factions.reduce((n, f) => n + f.members.length, 0);
-    return sendPage(req, res, '/index.html', { state, title: [title, subtitle].filter(Boolean).join(' - '), description: `${subtitle || title}，共 ${seats} 席。点击席位查看成员的官网档案。` });
+    const { machines, ...list } = store.listMachines();
+    const works = { ...list, machines: machines.map(({ guide, builder, ...machine }) => machine) }; // the rest is told on their own page
+    return sendPage(req, res, '/index.html', { state: { ...state, works }, title: [title, subtitle].filter(Boolean).join(' - '), description: `${subtitle || title}，共 ${seats} 席。点击席位查看成员的官网档案。` });
   };
   const sendMachines = async (req, res) => {
     const { settings: { title, subtitle, homeUrl, town }, factions } = store.state();

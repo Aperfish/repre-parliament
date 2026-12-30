@@ -208,7 +208,14 @@ test('they are in exports and daily copies, and a file from before leaves them a
   const { machines, phomes, zones, ...older } = state;
   assert.deepEqual((await desk('PUT', 'import', older)).body.state, state);
   assert.ok(readdirSync(join(dir, 'backups')).every((f) => Array.isArray(JSON.parse(readFileSync(join(dir, 'backups', f), 'utf8')).machines)));
-  assert.doesNotMatch(await (await net(site)).text(), /"phomes"/, 'the front page does not carry them');
+});
+
+test('the front page has what its map and its list of goods need, and no more', async () => {
+  const listed = await open();
+  const { works } = JSON.parse((await (await net(site)).text()).match(/id="state">(.*?)<\/script>/s)[1]);
+  assert.deepEqual([works.zones, works.phomes], [listed.zones, listed.phomes]);
+  assert.deepEqual(works.machines, listed.machines.map(({ guide, builder, ...machine }) => machine));
+  assert.ok(!('works' in await (await net(`${site}/api/parliament`)).json()));
 });
 
 test('the page has everything embedded, may show the map, and does without it', async () => {

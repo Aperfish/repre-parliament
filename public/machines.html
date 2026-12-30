@@ -15,15 +15,21 @@
 <link rel="stylesheet" href="/house.css">
 <link rel="stylesheet" href="/account.css">
 <link rel="stylesheet" href="/machine-form.css">
+<link rel="stylesheet" href="/atlas.css">
 <link rel="stylesheet" href="/machines.css">
+<link rel="stylesheet" href="/passage.css">
 <link rel="modulepreload" href="/common.js">
 <link rel="modulepreload" href="/items.js">
+<link rel="modulepreload" href="/item-names.js">
+<link rel="modulepreload" href="/register.js">
+<link rel="modulepreload" href="/coast.js">
 <link rel="modulepreload" href="/place.js">
 <link rel="modulepreload" href="/atlas.js">
 <link rel="modulepreload" href="/machine-form.js">
 <link rel="modulepreload" href="/account-face.js">
 <script type="application/json" id="state">%STATE%</script>
-<script type="module" src="/machines.js"></script>
+<script src="/passage.js"></script>
+<script type="module" src="/machines.js" blocking="render"></script>
 <script type="module" src="/account.js"></script>
 </head>
 <body class="works">
@@ -35,8 +41,8 @@
   <nav class="nav" id="nav" aria-label="页面">
     <a href="/#chamber"><b>议会</b><small lang="en" aria-hidden="true">CHAMBER</small></a>
     <a href="/#news"><b>动态</b><small lang="en" aria-hidden="true">NEWS</small></a>
-    <a href="/#town"><b>小镇</b><small lang="en" aria-hidden="true">TOWN</small></a>
     <a href="/machines" aria-current="page"><b>机器</b><small lang="en" aria-hidden="true">MACHINES</small></a>
+    <a href="/#town"><b>小镇</b><small lang="en" aria-hidden="true">TOWN</small></a>
   </nav>
   <div class="tray"><div id="account" hidden></div></div>
 </header>

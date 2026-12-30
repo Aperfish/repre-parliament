@@ -1,0 +1,54 @@
+/* The map of the machines, on their own page and in small on the home page. */
+.tile { display: grid; place-items: center; width: 52px; height: 52px; background: #dfe5e6; clip-path: polygon(0 0, 100% 0, 100% 76%, 76% 100%, 0 100%); }
+[data-status='off'] .tile { filter: grayscale(1); }
+.item { display: block; flex: none; }
+.item[width='32'] { image-rendering: pixelated; }
+/* The emblem of a faction, white on its colour: some are drawn in lines too fine for anything else. */
+.blazon { display: grid; place-items: center; width: 100%; height: 100%; background: var(--of); }
+.blazon .emblem { width: var(--size); height: var(--size); background: #fff; }
+.pin.many .blazon { width: 28px; height: 28px; }
+
+.plan, .water, .ground, .pins { position: absolute; inset: 0; }
+.plan { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.plan.held { cursor: grabbing; }
+.plan:focus-visible { outline-offset: -4px; }
+.ground { width: 100%; height: 100%; fill: none; pointer-events: none; }
+.water { --land: #29312f; --sea: #0b1d27; --shore: #3f7587; width: 100%; height: 100%; pointer-events: none; }
+.grid { stroke: #9fc3d11c; stroke-width: 1; }
+.area { fill: #9fb3c11f; stroke: #7d929c; stroke-width: 1.5; }
+.road { stroke: #5d6f78; stroke-width: 2; }
+.other { fill: #5f7078; }
+.landmark { fill: #c5d1d5; }
+.landmark-name, .axis { paint-order: stroke; stroke: #0b1317; stroke-width: 4px; stroke-linejoin: round; }
+.landmark-name { fill: #c5d1d5; font: 400 13px var(--body); }
+.axis { fill: #93a3a9; font: 500 12px var(--number); }
+.pins { pointer-events: none; }
+.pin { position: absolute; top: -24px; left: -24px; display: block; width: 48px; height: 48px; padding: 0; border: 0; background: none; color: var(--paper); pointer-events: auto; cursor: pointer; }
+.pin .tile { width: 48px; height: 48px; transition: background-color .18s; }
+.pin .name { position: absolute; top: 51px; left: 50%; translate: -50% 0; padding: 2px 7px 1px; background: #080a0bd9; font: 600 14px/1.3 var(--body); white-space: nowrap; }
+.pin.mute .name { visibility: hidden; }
+.pin.many .tile { grid-template-columns: auto auto; gap: 1px; }
+.pin.many b { color: var(--ink); font: 500 19px/1 var(--number); }
+.pin.picked { z-index: 2; }
+.pin.picked .tile { background: var(--signal); }
+.pin.picked .name { background: var(--signal); color: var(--ink); }
+.pin.picked::before { content: ''; position: absolute; z-index: -1; inset: -6px; background: var(--paper); clip-path: polygon(0 0, 100% 0, 100% 76%, 76% 100%, 0 100%); }
+.pin:is(:hover, :focus-visible) { z-index: 3; }
+.pin:is(:hover, :focus-visible) .name { visibility: visible; }
+.pin:hover .tile { background: var(--signal); }
+.worlds, .zoom { position: absolute; z-index: 3; display: flex; background: var(--ink); }
+.worlds { top: 16px; left: 40px; border: 1px solid #3b494e; }
+.worlds button, .zoom button { min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--text); font: 400 15px/1 var(--body); cursor: pointer; transition: color .18s, background-color .18s; }
+.worlds b { margin-left: 7px; font: 500 16px/1 var(--number); }
+.worlds [aria-pressed='true'] { background: var(--paper); color: var(--ink); font-weight: 600; }
+.worlds button:not([aria-pressed='true']):hover, .zoom button:hover { color: var(--signal); }
+.zoom { right: 16px; bottom: 34px; flex-direction: column; border: 1px solid #3b494e; }
+.zoom button { min-width: 48px; padding: 0 8px; }
+.zoom button + button { border-top: 1px solid #3b494e; }
+.zoom button:not(:last-child) { font-size: 24px; }
+.legend { position: absolute; left: 40px; bottom: 84px; display: flex; align-items: center; gap: 7px; padding: 6px 10px 5px 8px; background: #080a0bd9; font-size: 13px; line-height: 1; color: var(--paper); pointer-events: none; }
+.legend i { width: 18px; height: 13px; border: 1px solid #3f7587; background: #29312f; }
+.legend .wet { margin-left: 9px; background: #0b1d27; }
+.measure { position: absolute; left: 40px; bottom: 34px; padding: 6px 8px 4px; background: #080a0bd9; font: 500 13px/1.3 var(--number); color: var(--paper); pointer-events: none; }
+.measure i { display: block; height: 7px; margin-bottom: 4px; border: solid var(--text); border-width: 0 2px 2px; }
+.nothing { position: absolute; top: 50%; left: 50%; translate: -50% -50%; pointer-events: none; }

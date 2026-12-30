@@ -6,7 +6,7 @@
     seen = sessionStorage.getItem('repre-opened');
     sessionStorage.setItem('repre-opened', '1');
   } catch { /* no storage: no opening */ }
-  if (seen || location.hash || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (seen || location.hash || document.referrer.startsWith(`${location.origin}/`) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   root.classList.add('opening');
   const end = () => root.classList.remove('opening');
   setTimeout(end, 1250);

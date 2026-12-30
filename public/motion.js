@@ -75,6 +75,16 @@ export function drop(section) {
   section.remove();
 }
 
+/* ---- Opened at a section: it stays in place while the ones above it fill up, until somebody moves ---- */
+const aim = [...links.keys()].find((section) => `#${section.id}` === location.hash);
+if (aim && performance.getEntriesByType('navigation')[0]?.type === 'navigate') {
+  const keep = new ResizeObserver(() => aim.scrollIntoView({ behavior: 'instant' }));
+  for (const section of links.keys()) if (section.compareDocumentPosition(aim) & Node.DOCUMENT_POSITION_FOLLOWING) keep.observe(section);
+  const free = () => keep.disconnect();
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(type, free, { once: true, passive: true });
+  setTimeout(free, 8000);
+}
+
 /* ---- The chamber stays in place while the news slides over it ---- */
 const hall = document.getElementById('hall');
 hall.addEventListener('focusin', ({ target }) => {

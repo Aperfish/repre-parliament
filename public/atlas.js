@@ -19,27 +19,31 @@ const hits = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 /**
  * `all` are the machines and zones there are; which of them have pins is told by show(). `picture` gives what is on the
- * pin of one of them. A zone and the machines in it are one pin until they are far enough apart.
+ * pin of one of them. A zone and the machines in it are one pin until they are far enough apart. With `hrefOf` the map is
+ * only looked at: the page scrolls over it, and the pins are links. `room` are the pixels left free around the pins when
+ * all are shown: left, top, right, bottom. `from` is what view() said on another map, to begin with.
  */
-export function createAtlas(root, { places, all, picture, onpick }) {
+const HOLD = 320; // ms a view taken over stays, until the one page has turned into the other
+export function createAtlas(root, { places, all, picture, onpick, hrefOf, room = () => [85, 95, 85, 95], from = null }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const ground = svg('svg', { class: 'ground', 'aria-hidden': 'true' });
   const water = el('canvas.water', { 'aria-hidden': 'true' });
   const coast = createCoast(water, () => draw());
   const board = el('div.pins');
-  const stage = el('div.plan', { tabindex: 0, role: 'group', 'aria-label': '机器位置图，方向键移动，加减号缩放' }, water, ground, board);
+  const stage = el('div.plan', { tabindex: hrefOf ? null : 0, role: 'group', 'aria-label': hrefOf ? '机器位置图' : '机器位置图，方向键移动，加减号缩放' }, water, ground, board);
   const worlds = el('div.worlds', { role: 'group', 'aria-label': '选择世界' });
   const measure = el('p.measure', { 'aria-hidden': 'true' }, el('i'), el('span'));
   const tool = (text, label, onclick) => el('button', { type: 'button', text, 'aria-label': label, title: label, onclick });
   const tools = el('div.zoom', {}, tool('+', '放大', () => zoom(1.8)), tool('−', '缩小', () => zoom(1 / 1.8)), tool('全部', '显示全部机器', () => fit()));
   const nothing = el('p.nothing', { text: '这个世界里还没有机器。', hidden: true });
   const legend = el('p.legend', {}, el('i.dry'), '陆地', el('i.wet'), '海洋');
-  root.append(stage, worlds, legend, measure, tools, nothing);
+  root.append(stage, worlds, nothing, ...(hrefOf ? [] : [legend, measure, tools]));
 
   let machines = [];
-  let world = 'world';
+  let world = from?.world ?? 'world';
   let picked = null;
-  let view = null; // { x, z, s }: the middle, and pixels per block
+  let view = from && { x: from.x, z: from.z, s: from.s }; // the middle, and pixels per block
+  const held = from ? performance.now() + HOLD : 0;
   let flight = 0;
   const pins = new Map(); // by the ids they stand for
   const here = () => machines.filter((m) => m.place.world === world);
@@ -99,7 +103,8 @@ export function createAtlas(root, { places, all, picture, onpick }) {
     const zone = members.find((m) => m.zone && own.every((o) => o.zoneId === m.id));
     const count = own.length || members.length;
     const name = zone?.name ?? (one ? first.name : `${count} 台`);
-    const node = el(one ? 'button.pin' : 'button.pin.many', { type: 'button', 'aria-label': one ? first.name : `${zone ? `${zone.name}，` : ''}这里有 ${count} 台：${own.map((m) => m.name).join('、')}`, onclick: () => (one ? onpick(first.id) : open(members)) },
+    const target = hrefOf && (one ? first : zone); // several that only stand close together are first drawn apart
+    const node = el(`${target ? 'a' : 'button'}.pin${one ? '' : '.many'}`, { ...(target ? { href: hrefOf(target) } : { type: 'button' }), 'aria-label': one ? first.name : `${zone ? `${zone.name}，` : ''}这里有 ${count} 台：${own.map((m) => m.name).join('、')}`, onclick: !target && (() => (one ? onpick(first.id) : open(members))) },
       el('span.tile', {}, picture(zone ?? own.find((m) => m.items.length) ?? first, one ? 32 : 24), !one && el('b', { text: count })), el('span.name', { text: name }));
     node.dataset.status = one ? first.status ?? 'on' : 'on';
     pins.set(key, node);
@@ -139,7 +144,7 @@ export function createAtlas(root, { places, all, picture, onpick }) {
     const target = { ...to, s: clamp(to.s) };
     if (jump || !view) { view = target; draw(); return; }
     const from = view;
-    const start = performance.now();
+    const start = Math.max(performance.now(), held);
     const tick = (now) => {
       const t = Math.min(1, Math.max(0, now - start) / FLIGHT);
       const e = 1 - (1 - t) ** 3;
@@ -156,7 +161,9 @@ export function createAtlas(root, { places, all, picture, onpick }) {
     const zs = (list.length ? list : [{ place: { x: 0, z: 0 } }]).map((m) => m.place.z);
     const [a, b, c, d] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     const least = list.length > 1 ? 40 : 6000; // blocks to be seen around a single one
-    fly({ x: (a + b) / 2, z: (c + d) / 2, s: Math.min((w - 170) / Math.max(b - a, least), (h - 190) / Math.max(d - c, least)) }, jump);
+    const [left, top, right, bottom] = room();
+    const s = clamp(Math.min((w - left - right) / Math.max(b - a, least), (h - top - bottom) / Math.max(d - c, least)));
+    fly({ x: (a + b) / 2 - (left - right) / 2 / s, z: (c + d) / 2 - (top - bottom) / 2 / s, s }, jump);
   }
   /** Without a point it is the chosen machine that stays where it is, if it is in sight, or else the middle. */
   function zoom(by, point, jump) {
@@ -173,45 +180,48 @@ export function createAtlas(root, { places, all, picture, onpick }) {
     const span = Math.max(...['x', 'z'].map((k) => Math.max(...members.map((m) => m.place[k])) - Math.min(...members.map((m) => m.place[k]))));
     if (span * NEAR > CLOSE) fit(members); else onpick(members[(members.findIndex((m) => m.id === picked) + 1) % members.length].id);
   }
-  const fingers = new Map();
-  let spread = 0;
-  stage.addEventListener('pointerdown', (e) => {
-    if (e.button || e.target.closest('button')) return;
-    stage.setPointerCapture(e.pointerId);
-    fingers.set(e.pointerId, [e.clientX, e.clientY]);
-    spread = 0;
-    cancelAnimationFrame(flight);
-    stage.classList.add('held');
-  });
-  stage.addEventListener('pointermove', (e) => {
-    const before = fingers.get(e.pointerId);
-    if (!before || !view) return;
-    const now = [e.clientX, e.clientY];
-    fingers.set(e.pointerId, now);
-    view = { ...view, x: view.x - (now[0] - before[0]) / view.s / fingers.size, z: view.z - (now[1] - before[1]) / view.s / fingers.size };
-    if (fingers.size === 2) {
-      const [a, b] = [...fingers.values()];
-      const wide = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      const box = stage.getBoundingClientRect();
-      if (spread) zoom(wide / spread, [(a[0] + b[0]) / 2 - box.left, (a[1] + b[1]) / 2 - box.top], true);
-      spread = wide;
-    }
-    draw();
-  });
-  for (const type of ['pointerup', 'pointercancel']) stage.addEventListener(type, (e) => { fingers.delete(e.pointerId); spread = 0; if (!fingers.size) stage.classList.remove('held'); });
-  const inside = (e) => { const box = stage.getBoundingClientRect(); return [e.clientX - box.left, e.clientY - box.top]; };
-  stage.addEventListener('wheel', (e) => { e.preventDefault(); if (view) zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0018)), inside(e), true); }, { passive: false });
-  stage.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) zoom(2, inside(e)); });
-  stage.addEventListener('keydown', (e) => {
-    if (e.target !== stage || e.ctrlKey || e.metaKey || e.altKey) return;
-    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (step) fly({ ...view, x: view.x + step[0] * 90 / view.s, z: view.z + step[1] * 90 / view.s });
-    else if (e.key === '+' || e.key === '=') zoom(1.8);
-    else if (e.key === '-') zoom(1 / 1.8);
-    else return;
-    e.preventDefault();
-  });
-  new ResizeObserver(draw).observe(stage);
+  function handle() {
+    const fingers = new Map();
+    let spread = 0;
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.button || e.target.closest('button')) return;
+      stage.setPointerCapture(e.pointerId);
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      spread = 0;
+      cancelAnimationFrame(flight);
+      stage.classList.add('held');
+    });
+    stage.addEventListener('pointermove', (e) => {
+      const before = fingers.get(e.pointerId);
+      if (!before || !view) return;
+      const now = [e.clientX, e.clientY];
+      fingers.set(e.pointerId, now);
+      view = { ...view, x: view.x - (now[0] - before[0]) / view.s / fingers.size, z: view.z - (now[1] - before[1]) / view.s / fingers.size };
+      if (fingers.size === 2) {
+        const [a, b] = [...fingers.values()];
+        const wide = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const box = stage.getBoundingClientRect();
+        if (spread) zoom(wide / spread, [(a[0] + b[0]) / 2 - box.left, (a[1] + b[1]) / 2 - box.top], true);
+        spread = wide;
+      }
+      draw();
+    });
+    for (const type of ['pointerup', 'pointercancel']) stage.addEventListener(type, (e) => { fingers.delete(e.pointerId); spread = 0; if (!fingers.size) stage.classList.remove('held'); });
+    const inside = (e) => { const box = stage.getBoundingClientRect(); return [e.clientX - box.left, e.clientY - box.top]; };
+    stage.addEventListener('wheel', (e) => { e.preventDefault(); if (view) zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0018)), inside(e), true); }, { passive: false });
+    stage.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) zoom(2, inside(e)); });
+    stage.addEventListener('keydown', (e) => {
+      if (e.target !== stage || e.ctrlKey || e.metaKey || e.altKey) return;
+      const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (step) fly({ ...view, x: view.x + step[0] * 90 / view.s, z: view.z + step[1] * 90 / view.s });
+      else if (e.key === '+' || e.key === '=') zoom(1.8);
+      else if (e.key === '-') zoom(1 / 1.8);
+      else return;
+      e.preventDefault();
+    });
+  }
+  if (!hrefOf) handle();
+  new ResizeObserver(() => { if (hrefOf && view) fit(undefined, true); else draw(); }).observe(stage);
 
   /* ---- The three worlds ---- */
   function drawWorlds() {
@@ -226,6 +236,7 @@ export function createAtlas(root, { places, all, picture, onpick }) {
     view = null;
     drawWorlds();
     draw();
+    if (!still.matches) stage.animate({ opacity: [0.15, 1] }, { duration: 280, easing: 'ease-out' });
   }
 
   /* ---- The server's own map ---- */
@@ -245,8 +256,9 @@ export function createAtlas(root, { places, all, picture, onpick }) {
 
   return {
     /** Gives these machines pins, the others only a dot. The view stays unless one of them would be out of sight. */
-    show(list) {
+    show(list, where = world) {
       machines = list;
+      if (where !== world) { visit(where); return; }
       drawWorlds();
       if (!here().length && list.length) { visit(Object.keys(WORLDS).map((k) => [list.filter((m) => m.place.world === k).length, k]).sort(([a], [b]) => b - a)[0][1]); return; }
       const [w, h] = size();
@@ -267,6 +279,8 @@ export function createAtlas(root, { places, all, picture, onpick }) {
       const s = Math.max(view.s, next < Infinity ? (CLOSE * 1.25) / next : 0);
       if (s > view.s || x < 60 || y < 80 || x > w - 60 || y > h - 80) fly({ x: m.place.x, z: m.place.z, s }); else draw();
     },
+    fit,
+    view: () => view && { world, ...view },
     dive,
   };
 }

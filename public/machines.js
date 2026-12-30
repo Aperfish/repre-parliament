@@ -1,28 +1,24 @@
 // The page of the machines: what somebody wants, which machine makes it, and the one command that leads there.
 import { createAtlas } from './atlas.js';
-import { el, emblem } from './common.js';
+import { el } from './common.js';
 import { icon, itemOf, ITEMS } from './items.js';
 import { machineFields } from './machine-form.js';
-import { WORLDS, mapUrl, placeOf, way, written } from './place.js';
+import { WORLDS, mapUrl, way, written } from './place.js';
+import { goodsOf, picture, register } from './register.js';
 
 const $ = (id) => document.getElementById(id);
-const { settings, machines: listed, zones: areas, factions, phomes, places } = JSON.parse($('state').textContent);
+const state = JSON.parse($('state').textContent);
+const { settings, phomes, places } = state;
+const { machines, zones } = register(state);
 const DRAFT = 'repre-machine';
-const byId = new Map(phomes.map((p) => [p.id, p]));
-const zones = areas.map((z) => ({ ...z, zone: true, phome: byId.get(z.phomeId), place: byId.get(z.phomeId).place, faction: factions.find((f) => f.id === z.factionId) }));
 const zoneById = new Map(zones.map((z) => [z.id, z]));
-const machines = listed.map((m) => {
-  const zone = zoneById.get(m.zoneId) ?? null;
-  const phome = byId.get(m.phomeId) ?? zone?.phome ?? null;
-  return { ...m, zone: false, in: zone, phome, place: placeOf(m, phome), own: m.place };
-});
 const spoken = (...parts) => parts.flat().filter(Boolean).join(' ').toLowerCase();
 const words = new Map([
   ...machines.map((m) => [m.id, spoken(m.name, m.in?.name, m.phome?.name, m.builder, m.guide, WORLDS[m.place.world], m.items, m.items.flatMap((i) => itemOf(i).also))]),
   ...zones.map((z) => [z.id, spoken(z.name, z.phome.name, z.guide, WORLDS[z.place.world])]),
 ]);
-const picture = (one, size) => (one.zone && one.faction ? el('span.blazon', { vars: { size: `${size}px`, of: one.faction.color } }, emblem(one.faction)) : icon(one.zone ? '' : one.items[0], size));
 const STATUS = { repair: '维修中', off: '已停用' };
+const ITEM = '#item='; // a link to all that makes something
 let wanted = ''; // an item chosen from the pictures
 let picked = null;
 
@@ -117,7 +113,16 @@ function block(z) {
   return node;
 }
 for (const z of zones) rows.set(z.id, block(z));
-const atlas = createAtlas($('atlas'), { places, all: [...zones, ...machines], picture, onpick: (id) => pick(id, true) });
+/** Coming from the home page, the map begins with what was to be seen on the one there. */
+function handedOver() {
+  try {
+    const { at, ...view } = JSON.parse(sessionStorage.getItem('repre-view'));
+    sessionStorage.removeItem('repre-view');
+    return Date.now() - at < 20_000 ? view : null;
+  } catch { return null; }
+}
+const before = handedOver();
+const atlas = createAtlas($('atlas'), { places, all: [...zones, ...machines], picture, onpick: (id) => pick(id, true), from: before });
 
 /** Opens one machine in the list and shows it on the map; from the map, the list also moves to it. */
 function pick(id, fromMap = false) {
@@ -133,10 +138,7 @@ function pick(id, fromMap = false) {
 const goods = new Map();
 const FIRST = 14; // pictures shown before the rest is asked for; small screens scroll through all of them
 function drawGoods() {
-  const counts = new Map();
-  for (const m of machines) for (const item of m.items) counts.set(item, (counts.get(item) ?? 0) + 1);
-  const place = (name) => { const i = ITEMS.findIndex((item) => item.name === name); return i < 0 ? Infinity : i; };
-  for (const [name] of [...counts].sort(([a, x], [b, y]) => y - x || place(a) - place(b))) goods.set(name, el('button', { type: 'button', 'aria-pressed': 'false', onclick: () => want(name) }, icon(name, 24), name));
+  for (const name of goodsOf(machines)) goods.set(name, el('button', { type: 'button', 'aria-pressed': 'false', onclick: () => want(name) }, icon(name, 24), name));
   const rest = el('button.rest', { type: 'button', text: `全部 ${goods.size} 种`, onclick: () => $('goods').classList.remove('short') });
   $('goods').replaceChildren(...goods.values(), rest);
   $('goods').classList.toggle('short', goods.size > FIRST + 2);
@@ -149,6 +151,7 @@ function want(name) {
   if (wanted && found.length === 1) pick(found[0].id);
 }
 function search() {
+  if (location.hash.startsWith(ITEM) && wanted !== itemAsked()) history.replaceState(null, '', location.pathname);
   const asked = $('seek').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = machines.filter((m) => (wanted ? m.items.includes(wanted) : asked.every((word) => words.get(m.id).includes(word))));
   // What works comes before what does not.
@@ -244,12 +247,15 @@ addEventListener('account', ({ detail }) => { account = detail; $('add').hidden 
 /* ---- Start ---- */
 $('footing').textContent = `/phome 是小镇的公共传送点，只有${settings.town ? `${settings.town}的` : ''}镇民能用。海岸线、地标和 3D 地图来自服务器官网。物品图标来自 Minecraft Wiki，版权归 Mojang。`;
 drawGoods();
-search();
+wanted = itemAsked();
+const found = search();
+if (wanted && found.length === 1) pick(found[0].id); else if (before) atlas.fit();
 const waiting = draft.get();
 if (location.hash === '#account' && waiting) { // back from signing in, with something to send
   history.replaceState(null, '', location.pathname);
   addEventListener('account', () => openForm(waiting), { once: true });
 }
+function itemAsked() { let name = ''; try { name = decodeURIComponent(location.hash.split(ITEM)[1] ?? ''); } catch { /* cut short on the way */ } return goods.has(name) ? name : ''; }
 function follow() { const id = location.hash.slice(1); if (rows.has(id) && id !== picked) { if (!rows.get(id).isConnected) { wanted = ''; $('seek').value = ''; search(); } pick(id, true); } }
-addEventListener('hashchange', follow);
+addEventListener('hashchange', () => { const name = itemAsked(); if (name && name !== wanted) want(name); else follow(); });
 follow();
