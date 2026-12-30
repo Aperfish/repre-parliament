@@ -182,9 +182,9 @@ function print(ink, job, shape) {
     ink.lineWidth = width * ratio / unit;
     ink.stroke(path);
   };
-  stroke(depths, '#66baff', 0.85, 0.52);
-  stroke(lines, ink.createPattern(dye, 'no-repeat'), world === 'world_nether' ? 1.35 : 1.1, 0.97);
-  stroke(shore, world === 'world_the_end' ? COLORS.end : '#eddfae', 1.15, 0.9);
+  stroke(depths, '#66baff', 0.85, 0.32);
+  stroke(lines, ink.createPattern(dye, 'no-repeat'), world === 'world_nether' ? 1.35 : 1.1, 0.56);
+  stroke(shore, world === 'world_the_end' ? COLORS.end : '#eddfae', 1.15, 0.60);
   ink.restore();
 
   // At walking distance, show Minecraft's actual chunk boundaries. Start the stroke
