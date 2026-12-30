@@ -43,7 +43,26 @@
 .makes span { display: inline-flex; align-items: center; gap: 5px; }
 .who .world { font-size: 14px; }
 .who .sign { width: 18px; height: 18px; background: currentColor; clip-path: polygon(8px 2px, 10px 2px, 10px 8px, 16px 8px, 16px 10px, 10px 10px, 10px 16px, 8px 16px, 8px 10px, 2px 10px, 2px 8px, 8px 8px); transition: transform .38s var(--ease); }
-.open .who .sign { transform: rotate(45deg); }
+.machine.open > .who .sign { transform: rotate(45deg); }
+
+/* A zone: one teleport, and the machines around it. */
+.zone { display: grid; gap: 12px; padding: 18px 0 20px 18px; border-bottom: 3px solid var(--ink); border-left: 6px solid var(--tint, var(--ink)); scroll-margin: calc(var(--bar) + 12px) 0 calc(var(--foot) + 12px); }
+.zone > .who { grid-template-columns: 60px minmax(0, 1fr) auto; }
+.zone > .who .tile { width: 60px; height: 60px; }
+.zone > .who strong { font-size: 25px; }
+.zone .machines { border-top: 1px solid #c3cccf; }
+.zone .machines:empty { display: none; }
+.zone .machine { gap: 7px; padding-block: 11px 12px; }
+.zone .machine .who { grid-template-columns: 44px minmax(0, 1fr) 18px; }
+.zone .machine .tile { width: 44px; height: 44px; }
+.zone .machine strong { font-size: 18px; }
+.zone .machine .walk { font-size: 15px; }
+.zone > .rest { min-height: 44px; border: 1px solid #b9c3c6; background: none; color: var(--ink); font: 600 15px/1 var(--body); cursor: pointer; }
+.zone > .rest:hover { border-color: var(--ink); }
+/* The emblem of a faction, white on its colour: some are drawn in lines too fine for anything else. */
+.blazon { display: grid; place-items: center; width: 100%; height: 100%; background: var(--of); }
+.blazon .emblem { width: var(--size); height: var(--size); background: #fff; }
+.many .blazon { width: 28px; height: 28px; }
 
 /* The command is the whole point: one press takes it along. */
 .key { position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; width: 100%; min-height: 52px; padding: 0; border: 0; background: var(--ink); color: var(--paper); text-align: left; cursor: pointer; transition: transform .12s; }
@@ -62,7 +81,7 @@
 .compass { flex: none; position: relative; width: 26px; height: 26px; border: 2px solid var(--ink); border-radius: 50%; }
 .compass::before { content: ''; position: absolute; inset: 2px 6px; background: var(--ink); clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); transform: rotate(var(--turn)); transform-origin: 50% 50%; }
 .details { display: none; gap: 14px; padding: 6px 0 4px; }
-.open .details { display: grid; animation: drop-in .38s var(--ease); }
+.machine.open > .details { display: grid; animation: drop-in .38s var(--ease); }
 @keyframes drop-in { from { opacity: 0; transform: translateY(-8px); } }
 .how h3 { font-size: 16px; color: var(--ink); }
 .how p { margin-top: 4px; max-width: 60ch; white-space: pre-line; overflow-wrap: anywhere; }
@@ -148,7 +167,9 @@
 .form-dialog ::placeholder { color: #8b9a9f; opacity: 1; }
 .form-dialog :is(input, select, textarea):focus { outline: 0; border-color: var(--signal); box-shadow: inset 0 -3px 0 var(--signal); }
 .form-dialog .error { color: var(--bad); }
-.form-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 10px; }
+.form-foot .note { flex: 1 1 100%; }
+.form-dialog .done { padding: 10px 14px; border-left: 4px solid var(--ok); background: var(--ink); color: var(--paper); }
 .form-foot .btn { flex: none; min-height: 48px; }
 .said { position: fixed; z-index: 40; left: 50%; bottom: calc(var(--foot) + 24px); translate: -50% 0; width: max-content; max-width: calc(100vw - 32px); padding: 12px 20px 11px; border-left: 6px solid var(--ok); background: var(--ink); color: var(--paper); font-size: 16px; box-shadow: 0 0 0 1px #3b494e; animation: drop-in .3s var(--ease); }
 .said.bad { border-color: var(--bad); }
@@ -179,8 +200,10 @@
   .key code { padding-left: 14px; font-size: 16px; }
   .key .act { min-width: 92px; padding-left: 22px; }
   .doors .btn { flex: 1; min-height: 48px; }
+  .doors .report { flex-basis: 100%; }
+  .form-foot .btn { flex: 1; padding-inline: 10px; }
   .details dd .link { min-height: 44px; }
   .form-dialog form { padding: 16px 16px 20px; }
   .form-dialog header { padding-left: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .open .details { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .machine.open > .details { animation: none; } }

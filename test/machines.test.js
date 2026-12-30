@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,10 +7,11 @@ import test, { after, before } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { createFakeBlog } from '../dev/fake-blog.js';
 import { FILES, OUTSIDE, PATCH, SIDE, halve, settle, trace } from '../public/coast.js';
-import { ITEMS, guess, itemOf } from '../public/items.js';
+import { ITEMS, guess, itemOf, pictureOf } from '../public/items.js';
 import { mapUrl, readPlace, way } from '../public/place.js';
 import { createApp } from '../server/app.js';
 import { parsePlaces } from '../server/feed.js';
+import { openStore } from '../server/store.js';
 
 const net = globalThis.fetch;
 const listen = async (server, port = 0) => { await new Promise((r) => { server.listen(port, '127.0.0.1', r); }); return server.address().port; };
@@ -70,14 +71,19 @@ test('the way from a teleport is told by compass, distance and height', () => {
   assert.deepEqual([to(2, 65, 1), to(1, 40, 1), to(9, 9, 9, 'world_nether')], ['', '往下 24 格', undefined]);
 });
 
-test('every item has a picture, and is found by other words too', () => {
-  assert.equal(new Set(ITEMS.map((i) => i.name)).size, ITEMS.length);
-  const picture = (file) => new URL(`../public/img/items/${file}.png`, import.meta.url);
-  for (const { name, file } of ITEMS) { assert.ok(existsSync(picture(file)), name); assert.ok([...name].length <= 16); }
-  assert.ok(existsSync(picture(itemOf('没见过的东西').file)));
-  assert.equal(readdirSync(new URL('../public/img/items/', import.meta.url)).length, new Set(ITEMS.map((i) => i.file)).size + 1, 'and there are no others');
-  assert.deepEqual([guess('铁')[0].name, guess('潜影盒')[0].name, guess(' ').length], ['铁锭', '潜影壳', 0]);
+test('every item of the game is there, has a picture, and is found by name, by other words and by id', () => {
+  assert.ok(ITEMS.length > 1600);
+  assert.equal(new Set(ITEMS.map((i) => i.name)).size, ITEMS.length, 'no name twice');
+  const pictures = new Set(readdirSync(new URL('../public/img/items/', import.meta.url)).map((f) => f.replace(/\.png$/, '')));
+  assert.deepEqual(ITEMS.filter((i) => !pictures.has(pictureOf(i.id))).map((i) => i.id), []);
+  assert.deepEqual([...pictures].filter((id) => !ITEMS.some((i) => pictureOf(i.id) === id)), [], 'no picture that nothing uses');
+  assert.ok(ITEMS.every(({ name }) => name && !/\s/.test(name) && [...name].length <= 30));
+  const first = (typed) => guess(typed)[0]?.name;
+  assert.deepEqual(['铁', '铁锭', '潜影盒', 'tnt', 'iron_ingot', 'gunpowder', 'white concrete', '土豆', ' '].map(first), ['铁锭', '铁锭', '潜影盒', 'TNT', '铁锭', '火药', '混凝土', '马铃薯', undefined]);
   assert.ok(guess('烟花').some((i) => i.name === '火药'));
+  assert.ok(guess('混凝土').length > 30, 'all colours of it');
+  assert.ok(guess('锻造模板').length > 15 && guess('音乐唱片').length > 15, 'told apart by their kind');
+  assert.equal(itemOf('没见过的东西').id, 'barrel');
 });
 
 /** Collects what trace() draws: the area of the filled parts, and the length of the shore. */
@@ -153,7 +159,7 @@ test('an editor registers teleports and machines; every machine can be found', a
   assert.equal((await desk('POST', 'phomes', { name: 'SAND_刷沙机', place: SAND })).status, 422);
   for (const bad of [{ name: '刷沙机' }, { name: ' ', phomeId }, { name: 'x', phomeId: 'nope' }, { name: 'x', place: { world: 'mars', x: 1, y: 2, z: 3 } }, { name: 'x', place: { world: 'world', x: 1, y: 2 } }, { name: 'x', phomeId, status: 'odd' }, { name: 'x', phomeId, items: Array.from({ length: 13 }, (_, i) => `i${i}`) }]) assert.equal((await desk('POST', 'machines', bad)).status, 422, JSON.stringify(bad));
   const { id } = (await desk('POST', 'machines', { name: '刷沙机', phomeId, items: ['沙子', '沙子', ' ', '红沙'] })).body;
-  assert.deepEqual((await open()).machines, [{ id, name: '刷沙机', items: ['沙子', '红沙'], phomeId, place: null, status: 'on', guide: '', builder: '' }]);
+  assert.deepEqual((await open()).machines, [{ id, name: '刷沙机', items: ['沙子', '红沙'], phomeId, zoneId: null, place: null, status: 'on', guide: '', builder: '' }]);
   await desk('PATCH', `machines/${id}`, { status: 'repair', place: { ...SAND, x: -20200 } });
   assert.deepEqual([(await open()).machines[0].status, (await open()).machines[0].place.x, (await open()).machines[0].items.length], ['repair', -20200, 2]);
   assert.equal((await desk('PATCH', `machines/${id}`, { phomeId: null, place: null })).status, 422);
@@ -163,11 +169,43 @@ test('an editor registers teleports and machines; every machine can be found', a
   assert.equal((await desk('POST', 'machines', removed)).body.id, id, 'undone, a link to it still works');
 });
 
+test('a zone holds many machines: they share its teleport, and it carries the emblem of a faction', async () => {
+  const { phomes: [{ id: phomeId }] } = await open();
+  for (const bad of [{ name: '工业区' }, { name: '', phomeId }, { name: '工业区', phomeId: 'nope' }]) assert.equal((await desk('POST', 'zones', bad)).status, 422);
+  const { id: zoneId } = (await desk('POST', 'zones', { name: '工业区', phomeId, factionId: 'aki', guide: '从南门进' })).body;
+  assert.equal((await desk('POST', 'zones', { name: '工业区', phomeId })).status, 422, 'one of each name');
+  const { id } = (await desk('POST', 'machines', { name: '刷铁机', zoneId, phomeId, items: ['铁锭'], place: { ...SAND, z: 3950 } })).body;
+  const inside = (await open()).machines.find((m) => m.id === id);
+  assert.deepEqual([inside.zoneId, inside.phomeId], [zoneId, null], "the zone's teleport is the one");
+  assert.equal((await desk('PATCH', `machines/${id}`, { place: null })).status, 200, 'in a zone it can be found without coordinates of its own');
+  assert.equal((await desk('PATCH', `machines/${id}`, { zoneId: null })).status, 422);
+  assert.match((await desk('DELETE', `zones/${zoneId}`)).body.error, /1 台机器/);
+  assert.match((await desk('DELETE', `phomes/${phomeId}`)).body.error, /工业区/);
+  const { id: other } = (await desk('POST', 'zones', { name: '空的', phomeId, factionId: 'no-such' })).body;
+  assert.equal((await open()).zones.find((z) => z.id === other).factionId, null);
+  await desk('PATCH', `zones/${other}`, { name: '还是空的' });
+  const { removed } = (await desk('DELETE', `zones/${other}`)).body;
+  assert.equal(removed.name, '还是空的');
+  assert.equal((await open()).zones.length, 1);
+  const state = JSON.parse((await (await net(`${site}/machines`)).text()).match(/id="state">(.*?)<\/script>/s)[1]);
+  assert.deepEqual([state.factions.map((f) => f.id), state.zones[0].guide], [['aki'], '从南门进']);
+});
+
+test('a database from before there were zones gets them', () => {
+  const old = mkdtempSync(join(tmpdir(), 'repre-old-'));
+  const first = openStore(old);
+  first.addMachine({ name: '老机器', place: SAND });
+  first.db.exec('ALTER TABLE machines DROP COLUMN zone_id; DROP TABLE zones');
+  first.close();
+  const again = openStore(old);
+  try { assert.deepEqual([again.listMachines().zones, again.listMachines().machines[0].zoneId], [[], null]); } finally { again.close(); rmSync(old, { recursive: true, force: true }); }
+});
+
 test('they are in exports and daily copies, and a file from before leaves them alone', async () => {
   const { state } = (await desk('GET', 'state')).body;
-  assert.deepEqual([state.machines.length, state.phomes.length], [1, 1]);
+  assert.deepEqual([state.machines.length, state.phomes.length, state.zones.length], [2, 1, 1]);
   assert.deepEqual((await desk('PUT', 'import', state)).body.state, state);
-  const { machines, phomes, ...older } = state;
+  const { machines, phomes, zones, ...older } = state;
   assert.deepEqual((await desk('PUT', 'import', older)).body.state, state);
   assert.ok(readdirSync(join(dir, 'backups')).every((f) => Array.isArray(JSON.parse(readFileSync(join(dir, 'backups', f), 'utf8')).machines)));
   assert.doesNotMatch(await (await net(site)).text(), /"phomes"/, 'the front page does not carry them');
@@ -195,23 +233,23 @@ test('a visitor sends one in, an editor lets it through or not, and the visitor 
   assert.equal((await signIn('alice', '?from=https://evil.example')).to, `${site}/#account`);
   const { cookie } = away;
   const { phomeId } = (await open()).machines[0];
-  const good = { name: '刷铁机', phomeId, items: ['铁锭'], place: { ...SAND, z: 4000 }, guide: '拉杆', status: 'off' };
+  const good = { name: '刷雪机', phomeId, items: ['雪球'], place: { ...SAND, z: 4000 }, guide: '拉杆', status: 'off' };
   assert.equal((await mine(undefined, 'POST', 'machine', good)).status, 401);
   assert.equal((await mine(cookie, 'POST', 'machine', good, 'https://evil.example')).status, 403);
   assert.equal((await mine(cookie, 'POST', 'machine', { name: '哪都没有' })).status, 422);
   const sent = await mine(cookie, 'POST', 'machine', good);
-  assert.deepEqual([sent.status, sent.body.machines.map((r) => [r.name, r.status])], [200, [['刷铁机', 'pending']]]);
-  assert.equal((await open()).machines.length, 1, 'not public yet');
-  assert.doesNotMatch(await (await net(`${site}/machines`)).text(), /刷铁机/);
+  assert.deepEqual([sent.status, sent.body.machines.map((r) => [r.name, r.status])], [200, [['刷雪机', 'pending']]]);
+  assert.ok((await open()).machines.every((m) => m.name !== '刷雪机'), 'not public yet');
+  assert.doesNotMatch(await (await net(`${site}/machines`)).text(), /刷雪机/);
 
   const [asked] = (await desk('GET', 'state')).body.requests;
-  assert.deepEqual([asked.username, asked.machine.name, asked.machine.status], ['alice', '刷铁机', 'on']);
+  assert.deepEqual([asked.username, asked.machine.name, asked.machine.status], ['alice', '刷雪机', 'on']);
   const bob = (await signIn('bob')).cookie;
   assert.equal((await mine(bob, 'DELETE', 'machine', { id: asked.id })).status, 422, "not somebody else's to take back");
   assert.deepEqual((await mine(bob)).body.machines, []);
   assert.equal((await desk('PATCH', `requests/${asked.id}`, { action: 'approve', machine: { name: '' } })).status, 422);
-  const ok = await desk('PATCH', `requests/${asked.id}`, { action: 'approve', machine: { ...asked.machine, name: '刷铁机一号' } });
-  assert.deepEqual([ok.status, ok.body.requests.length, ok.body.state.machines.at(-1).name], [200, 0, '刷铁机一号'], "the editor's version counts");
+  const ok = await desk('PATCH', `requests/${asked.id}`, { action: 'approve', machine: { ...asked.machine, name: '刷雪机一号' } });
+  assert.deepEqual([ok.status, ok.body.requests.length, ok.body.state.machines.at(-1).name], [200, 0, '刷雪机一号'], "the editor's version counts");
   const told = (await mine(cookie)).body.machines[0];
   assert.deepEqual([told.status, told.machineId], ['approved', (await open()).machines.at(-1).id]);
   assert.equal((await desk('PATCH', `requests/${asked.id}`, { action: 'approve', machine: good })).status, 422, 'only once');
@@ -224,6 +262,6 @@ test('a visitor sends one in, an editor lets it through or not, and the visitor 
   assert.deepEqual([(await mine(cookie)).body.machines[0].status, (await mine(cookie)).body.machines[0].reason], ['rejected', '已经有了']);
   const third = (await mine(cookie, 'POST', 'machine', { ...good, name: '算了' })).body.machines[0];
   assert.equal((await mine(cookie, 'DELETE', 'machine', { id: third.id })).body.machines.length, 2);
-  for (let i = 0; i < 7; i += 1) assert.equal((await mine(cookie, 'POST', 'machine', { ...good, name: `n${i}` })).status, 200);
+  for (let i = 0; i < 27; i += 1) assert.equal((await mine(cookie, 'POST', 'machine', { ...good, name: `n${i}` })).status, 200);
   assert.match((await mine(cookie, 'POST', 'machine', good)).body.error, /一天最多/);
 });

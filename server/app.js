@@ -132,12 +132,14 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     return sendPage(req, res, '/index.html', { state, title: [title, subtitle].filter(Boolean).join(' - '), description: `${subtitle || title}，共 ${seats} 席。点击席位查看成员的官网档案。` });
   };
   const sendMachines = async (req, res) => {
-    const { title, subtitle, homeUrl, town } = store.state().settings;
+    const { settings: { title, subtitle, homeUrl, town }, factions } = store.state();
     const list = store.listMachines();
+    // Zones carry the emblem of a faction.
+    const emblems = factions.filter((f) => list.zones.some((z) => z.factionId === f.id)).map(({ id, name, color, logo }) => ({ id, name, color, logo }));
     // The outlines are a backdrop: the page never waits for them.
     const { places } = await feed.read(['places'], 0);
     return sendPage(req, res, '/machines.html', {
-      state: { settings: { homeUrl, town }, ...list, places: places ?? [] }, policy: `${PAGE_CSP}; frame-src ${MAP}`,
+      state: { settings: { homeUrl, town }, ...list, factions: emblems, places: places ?? [] }, policy: `${PAGE_CSP}; frame-src ${MAP}`,
       title: ['机器点位', subtitle || title].join(' - '), description: `${list.machines.length} 台机器在哪、产什么、怎么去。复制指令就能传送过去。`,
     });
   };
@@ -181,6 +183,9 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'POST phomes': async (req) => ({ id: store.addPhome(await readJson(req)) }),
     'PATCH phomes/:id': async (req, url, id) => { store.updatePhome(id, await readJson(req)); },
     'DELETE phomes/:id': (req, url, id) => ({ removed: store.removePhome(id) }),
+    'POST zones': async (req) => ({ id: store.addZone(await readJson(req)) }),
+    'PATCH zones/:id': async (req, url, id) => { store.updateZone(id, await readJson(req)); },
+    'DELETE zones/:id': (req, url, id) => ({ removed: store.removeZone(id) }),
     'POST machines': async (req) => ({ id: store.addMachine(await readJson(req)) }),
     'PATCH machines/:id': async (req, url, id) => { store.updateMachine(id, await readJson(req)); },
     'DELETE machines/:id': (req, url, id) => ({ removed: store.removeMachine(id) }),

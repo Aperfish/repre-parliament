@@ -2,7 +2,6 @@
 // and the outlines, roads and landmarks that players put on the server's own map, which can be opened here in 3D as well.
 import { createCoast } from './coast.js';
 import { el } from './common.js';
-import { icon } from './items.js';
 import { WORLDS, mapUrl } from './place.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -18,8 +17,11 @@ const svg = (tag, attributes = {}, ...children) => {
 const nice = (rough) => { const ten = 10 ** Math.floor(Math.log10(rough)); return ten * [1, 2, 5, 10].find((n) => n * ten >= rough); };
 const hits = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
-/** `all` are the machines there are; which of them have pins is told by show(). */
-export function createAtlas(root, { places, all, onpick }) {
+/**
+ * `all` are the machines and zones there are; which of them have pins is told by show(). `picture` gives what is on the
+ * pin of one of them. A zone and the machines in it are one pin until they are far enough apart.
+ */
+export function createAtlas(root, { places, all, picture, onpick }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const ground = svg('svg', { class: 'ground', 'aria-hidden': 'true' });
   const water = el('canvas.water', { 'aria-hidden': 'true' });
@@ -93,9 +95,13 @@ export function createAtlas(root, { places, all, onpick }) {
     if (pins.has(key)) return [key, pins.get(key)];
     const [first] = members;
     const one = members.length === 1;
-    const node = el(one ? 'button.pin' : 'button.pin.many', { type: 'button', 'aria-label': one ? first.name : `这里有 ${members.length} 台：${members.map((m) => m.name).join('、')}`, onclick: () => (one ? onpick(first.id) : open(members)) },
-      el('span.tile', {}, icon(members.find((m) => m.items.length)?.items[0], one ? 32 : 24), !one && el('b', { text: members.length })), el('span.name', { text: one ? first.name : `${members.length} 台` }));
-    node.dataset.status = one ? first.status : 'on';
+    const own = members.filter((m) => !m.zone);
+    const zone = members.find((m) => m.zone && own.every((o) => o.zoneId === m.id));
+    const count = own.length || members.length;
+    const name = zone?.name ?? (one ? first.name : `${count} 台`);
+    const node = el(one ? 'button.pin' : 'button.pin.many', { type: 'button', 'aria-label': one ? first.name : `${zone ? `${zone.name}，` : ''}这里有 ${count} 台：${own.map((m) => m.name).join('、')}`, onclick: () => (one ? onpick(first.id) : open(members)) },
+      el('span.tile', {}, picture(zone ?? own.find((m) => m.items.length) ?? first, one ? 32 : 24), !one && el('b', { text: count })), el('span.name', { text: name }));
+    node.dataset.status = one ? first.status ?? 'on' : 'on';
     pins.set(key, node);
     board.append(node);
     return [key, node];
@@ -253,6 +259,8 @@ export function createAtlas(root, { places, all, onpick }) {
       if (scene) dive(m);
       if (m.place.world !== world) visit(m.place.world);
       if (!view) return;
+      const inside = m.zone ? here().filter((o) => o.zoneId === id) : [];
+      if (inside.length) { fit([m, ...inside]); return; }
       const [w, h] = size();
       const [x, y] = [(m.place.x - view.x) * view.s + w / 2, (m.place.z - view.z) * view.s + h / 2];
       const next = Math.min(...here().filter((o) => o !== m).map((o) => Math.hypot(o.place.x - m.place.x, o.place.z - m.place.z)).filter((d) => d * NEAR > CLOSE), Infinity);

@@ -11,6 +11,7 @@
 .offers .own { padding-left: 11px; border-style: dashed; }
 :is(.chosen, .offers) button:hover { border-color: var(--line); color: var(--white); }
 :is(.chosen, .offers) .item { flex: none; padding: 2px; background: #dfe5e6; }
+.offers { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .where { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 6px 8px; align-items: end; }
 .where > p { grid-column: 1 / -1; margin: 0; font-size: 14px; line-height: 1.5; }
 .where .told { min-height: 1.5em; color: var(--good); }

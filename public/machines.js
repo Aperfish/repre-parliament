@@ -1,16 +1,27 @@
 // The page of the machines: what somebody wants, which machine makes it, and the one command that leads there.
 import { createAtlas } from './atlas.js';
-import { el } from './common.js';
+import { el, emblem } from './common.js';
 import { icon, itemOf, ITEMS } from './items.js';
 import { machineFields } from './machine-form.js';
 import { WORLDS, mapUrl, placeOf, way, written } from './place.js';
 
 const $ = (id) => document.getElementById(id);
-const { settings, machines: listed, phomes, places } = JSON.parse($('state').textContent);
+const { settings, machines: listed, zones: areas, factions, phomes, places } = JSON.parse($('state').textContent);
 const DRAFT = 'repre-machine';
 const byId = new Map(phomes.map((p) => [p.id, p]));
-const machines = listed.map((m) => ({ ...m, phome: byId.get(m.phomeId) ?? null, place: placeOf(m, byId.get(m.phomeId)), own: m.place }));
-const words = new Map(machines.map((m) => [m.id, [m.name, m.phome?.name, m.builder, m.guide, WORLDS[m.place?.world], ...m.items, ...m.items.flatMap((i) => itemOf(i).also)].filter(Boolean).join(' ').toLowerCase()]));
+const zones = areas.map((z) => ({ ...z, zone: true, phome: byId.get(z.phomeId), place: byId.get(z.phomeId).place, faction: factions.find((f) => f.id === z.factionId) }));
+const zoneById = new Map(zones.map((z) => [z.id, z]));
+const machines = listed.map((m) => {
+  const zone = zoneById.get(m.zoneId) ?? null;
+  const phome = byId.get(m.phomeId) ?? zone?.phome ?? null;
+  return { ...m, zone: false, in: zone, phome, place: placeOf(m, phome), own: m.place };
+});
+const spoken = (...parts) => parts.flat().filter(Boolean).join(' ').toLowerCase();
+const words = new Map([
+  ...machines.map((m) => [m.id, spoken(m.name, m.in?.name, m.phome?.name, m.builder, m.guide, WORLDS[m.place.world], m.items, m.items.flatMap((i) => itemOf(i).also))]),
+  ...zones.map((z) => [z.id, spoken(z.name, z.phome.name, z.guide, WORLDS[z.place.world])]),
+]);
+const picture = (one, size) => (one.zone && one.faction ? el('span.blazon', { vars: { size: `${size}px`, of: one.faction.color } }, emblem(one.faction)) : icon(one.zone ? '' : one.items[0], size));
 const STATUS = { repair: '维修中', off: '已停用' };
 let wanted = ''; // an item chosen from the pictures
 let picked = null;
@@ -43,7 +54,8 @@ async function copy(text, node, done) {
 
 /* ---- One machine ---- */
 /** What to do after the teleport, in one sentence. */
-function walk({ phome, own }) {
+function walk({ phome, own, in: zone }) {
+  if (zone && !own) return `在${zone.name}里，具体位置还没登记。`;
   if (!phome) return '没有传送点，要按坐标自己走过去。';
   if (!own) return '落地就在机器旁边。';
   const route = way(phome.place, own);
@@ -54,39 +66,66 @@ function compass({ phome, own }) {
   const route = phome && own && way(phome.place, own);
   return route?.turn != null && el('i.compass', { 'aria-hidden': 'true', vars: { turn: `${Math.round(route.turn)}deg` } });
 }
+function commandOf({ phome, place }) {
+  const command = phome ? `/phome ${phome.name}` : written(place);
+  const key = el('button.key', { type: 'button', 'aria-label': `复制 ${command}`, onclick: () => copy(command, key, phome ? '已复制。到游戏里按 T，粘贴，回车，就传送过去了。' : '已复制坐标。') },
+    el('code', { text: phome ? command : `X ${place.x}　Y ${place.y}　Z ${place.z}` }), el('span.act', { text: '复制' }));
+  return key;
+}
+/** To the server's own map, and a link to send to others. */
+const doors = (one, ...more) => el('div.doors', {},
+  el('a.btn', { href: mapUrl(one.place), target: '_blank', rel: 'noopener', text: '看 3D 实景', onclick: (e) => {
+    if (!matchMedia('(min-width: 1000px)').matches || e.ctrlKey || e.metaKey || e.shiftKey) return; // on small screens it opens by itself
+    e.preventDefault();
+    atlas.dive(one);
+  } }),
+  el('button.btn', { type: 'button', text: '复制链接', onclick: async () => { const url = `${location.origin}/machines#${one.id}`; if (await toClipboard(url)) say(`已复制链接，发给别人，打开就是${one.zone ? '这个区域' : '这台机器'}。`); else say(`没能复制，地址是 ${url}`, true); } }), ...more);
 function row(m) {
-  const command = m.phome ? `/phome ${m.phome.name}` : written(m.place);
-  const key = el('button.key', { type: 'button', 'aria-label': `复制 ${command}`, onclick: () => copy(command, key, m.phome ? '已复制。到游戏里按 T，粘贴，回车，就传送过去了。' : '已复制坐标。') },
-    el('code', { text: m.phome ? command : `X ${m.place.x}　Y ${m.place.y}　Z ${m.place.z}` }), el('span.act', { text: '复制' }));
   const spot = el('button.link', { type: 'button', onclick: () => copy(written(m.place), spot, '已复制坐标。') }, el('span.act', { text: '复制' }));
-  const link = el('button.btn', { type: 'button', onclick: async () => { if (await toClipboard(`${location.origin}/machines#${m.id}`)) say('已复制链接，发给别人，打开就是这台机器。'); else say(`没能复制，地址是 ${location.origin}/machines#${m.id}`, true); }, text: '复制链接' });
+  const command = m.in && `/phome ${m.phome.name}`; // the zone's own bar stands above, but maybe out of sight
+  const again = command && el('button.btn', { type: 'button', text: '复制传送指令', onclick: async () => { if (await toClipboard(command)) say(`已复制 ${command}。到游戏里按 T，粘贴，回车。`); else say(`没能复制，请自己输入：${command}`, true); } });
   const details = el('div.details', { id: `d-${m.id}` },
     m.guide && el('div.how', {}, el('h3', { text: '怎么用' }), el('p', { text: m.guide })),
     el('dl', {},
       el('dt', { text: '位置' }), el('dd', {}, `${WORLDS[m.place.world]}　X ${m.place.x}　Y ${m.place.y}　Z ${m.place.z}`, m.phome && spot),
       m.builder && el('dt', { text: '建造' }), m.builder && el('dd', { text: m.builder })),
-    el('div.doors', {}, el('a.btn', { href: mapUrl(m.place), target: '_blank', rel: 'noopener', text: '看 3D 实景', onclick: (e) => {
-      if (!matchMedia('(min-width: 1000px)').matches || e.ctrlKey || e.metaKey || e.shiftKey) return; // on small screens it opens by itself
-      e.preventDefault();
-      atlas.dive(m);
-    } }), link));
+    doors(m, m.in && again));
   return el('li.machine', { id: `m-${m.id}`, 'data-status': m.status },
     el('button.who', { type: 'button', 'aria-expanded': 'false', 'aria-controls': `d-${m.id}`, onclick: () => pick(m.id === picked ? null : m.id) },
       el('span.tile', {}, icon(m.items[0], 32)),
       el('span.what', {}, el('strong', {}, m.name, STATUS[m.status] && el('em', { text: STATUS[m.status] })),
         el('span.makes', {}, ...(m.items.length ? m.items.map((item) => el('span', {}, icon(item, 16), item)) : ['还没填产出']))),
-      el('span.world', { text: WORLDS[m.place.world] }), el('i.sign', { 'aria-hidden': 'true' })),
-    key, el('p.walk', {}, compass(m), walk(m)), details);
+      !m.in && el('span.world', { text: WORLDS[m.place.world] }), el('i.sign', { 'aria-hidden': 'true' })),
+    !m.in && commandOf(m), el('p.walk', {}, compass(m), walk(m)), details);
 }
 const rows = new Map(machines.map((m) => [m.id, row(m)]));
-const atlas = createAtlas($('atlas'), { places, all: machines, onpick: (id) => pick(id, true) });
+
+/* ---- A zone: one teleport, and the machines around it ---- */
+const FEW = 5; // machines of a zone shown before the rest is asked for
+const lists = new Map();
+function block(z) {
+  const inside = machines.filter((m) => m.in === z).length;
+  lists.set(z.id, el('ol.machines'));
+  const node = el('li.zone', { id: `m-${z.id}`, vars: z.faction ? { tint: z.faction.color } : {} },
+    el('button.who', { type: 'button', title: '在地图上看', onclick: () => pick(z.id) },
+      el('span.tile', {}, picture(z, 44)),
+      el('span.what', {}, el('strong', { text: z.name }), el('span.makes', { text: inside ? `区域，里面有 ${inside} 台机器` : '区域，里面的机器还没登记' })),
+      el('span.world', { text: WORLDS[z.place.world] })),
+    commandOf(z), z.guide && el('p.walk', { text: z.guide }), lists.get(z.id),
+    el('button.rest', { type: 'button', hidden: true, onclick: () => { node.classList.add('whole'); search(); } }),
+    doors(z, el('button.btn.report', { type: 'button', text: '登记里面的机器', onclick: () => openForm({ zoneId: z.id }) })));
+  return node;
+}
+for (const z of zones) rows.set(z.id, block(z));
+const atlas = createAtlas($('atlas'), { places, all: [...zones, ...machines], picture, onpick: (id) => pick(id, true) });
 
 /** Opens one machine in the list and shows it on the map; from the map, the list also moves to it. */
 function pick(id, fromMap = false) {
   picked = id;
-  for (const [key, node] of rows) { node.classList.toggle('open', key === id); node.querySelector('.who').setAttribute('aria-expanded', String(key === id)); }
+  for (const [key, node] of rows) { node.classList.toggle('open', key === id); if (!zoneById.has(key)) node.querySelector('.who').setAttribute('aria-expanded', String(key === id)); }
   history.replaceState(null, '', id ? `#${id}` : location.pathname);
   atlas.pick(id);
+  if (fromMap && rows.has(id) && !rows.get(id).isConnected) { rows.get(machines.find((m) => m.id === id)?.in?.id)?.classList.add('whole'); search(); } // folded away in its zone
   if (fromMap && rows.has(id)) rows.get(id).scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 
@@ -115,13 +154,25 @@ function search() {
   // What works comes before what does not.
   found.sort((a, b) => Object.keys(STATUS).indexOf(a.status) - Object.keys(STATUS).indexOf(b.status));
   for (const [name, node] of goods) node.setAttribute('aria-pressed', String(name === wanted));
-  if (picked && !found.some((m) => m.id === picked)) pick(null);
-  $('list').replaceChildren(...found.map((m) => rows.get(m.id)));
   const what = wanted || $('seek').value.trim();
-  $('tally').replaceChildren(...(found.length || !machines.length
-    ? [machines.length ? what ? `“${what}”有 ${found.length} 台` : `一共 ${found.length} 台，点一台看怎么用` : '还没有登记机器。知道哪里有，可以来登记第一台。']
-    : [`没有机器跟“${what}”有关。换个词试试，或者`, el('button.link', { type: 'button', text: '登记一台', onclick: () => openForm(ITEMS.some((i) => i.name === what) ? { items: [what] } : {}) })]));
-  atlas.show(found);
+  const open = zones.filter((z) => !what || found.some((m) => m.in === z) || (asked.length > 0 && asked.every((word) => words.get(z.id).includes(word))));
+  if (picked && ![...found, ...open].some((one) => one.id === picked)) pick(null);
+  for (const z of open) {
+    const mine = found.filter((m) => m.in === z);
+    const node = rows.get(z.id);
+    const few = !what && mine.length > FEW + 1 && !node.classList.contains('whole');
+    lists.get(z.id).replaceChildren(...(few ? mine.slice(0, FEW) : mine).map((m) => rows.get(m.id)));
+    const rest = node.querySelector('.rest');
+    rest.hidden = !few;
+    rest.textContent = `显示全部 ${mine.length} 台`;
+  }
+  // A zone nobody has described yet does not stand in front of machines that can be used.
+  const known = open.filter((z) => found.some((m) => m.in === z));
+  $('list').replaceChildren(...[...known, ...found.filter((m) => !m.in), ...open.filter((z) => !known.includes(z))].map((one) => rows.get(one.id)));
+  $('tally').replaceChildren(...(found.length || open.length || !machines.length
+    ? [machines.length || zones.length ? what ? `“${what}”有 ${found.length} 台` : `一共 ${found.length} 台${zones.length ? `，${zones.length} 个区域` : ''}，点一台看怎么用` : '还没有登记机器。知道哪里有，可以来登记第一台。']
+    : [`没有机器跟“${what}”有关。换个词试试，或者`, el('button.link', { type: 'button', text: '登记一台', onclick: () => openForm(ITEMS.some((i) => i.name === what) ? { items: [what] } : undefined) })]));
+  atlas.show([...open, ...found]);
   return found;
 }
 $('seek').addEventListener('input', () => { wanted = ''; search(); });
@@ -145,10 +196,11 @@ function signIn(machine) {
   dispatchEvent(new CustomEvent('login', { detail: '登录后就能提交，刚才填的已经留着。' }));
 }
 function openForm(value = draft.get() ?? {}) {
-  const fields = machineFields(value, { phomes });
+  const fields = machineFields(value, { phomes, zones });
   const error = el('p.error', { role: 'alert', hidden: true });
   const send = el('button.btn.primary', { text: '提交申请' });
-  const form = el('form.mform', {}, ...fields.nodes, error, el('div.form-foot', {}, el('p.note', { text: account?.signedIn ? '管理员看过以后公开。' : '提交前要用博客账号登录，填的内容会留着。' }), send));
+  const more = el('button.btn', { value: 'more', text: '提交，再登记一台' });
+  const form = el('form.mform', {}, ...fields.nodes, error, el('div.form-foot', {}, el('p.note', { text: account?.signedIn ? '管理员看过以后公开。' : '提交前要用博客账号登录，填的内容会留着。' }), more, send));
   const refuse = (problem) => { error.textContent = problem.message; error.hidden = false; error.scrollIntoView({ block: 'nearest' }); };
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -156,14 +208,20 @@ function openForm(value = draft.get() ?? {}) {
     let machine;
     try { machine = fields.read(form); } catch (problem) { refuse(problem); return; }
     if (!account?.signedIn) { signIn(machine); return; }
-    send.disabled = true;
+    send.disabled = more.disabled = true;
     try {
       await request('POST', machine);
       draft.set(null);
+      if (e.submitter === more) { // the next one is probably close by, and by the same people
+        openForm({ zoneId: machine.zoneId, phomeId: machine.phomeId, builder: machine.builder });
+        dialog.querySelector('form').prepend(el('p.done', { role: 'status', text: `“${machine.name}”已提交。接着填下一台。` }));
+        dialog.scrollTop = 0;
+        return;
+      }
       dialog.close();
       say(`“${machine.name}”已提交，管理员看过以后就会出现在这里。`);
       $('mine').scrollIntoView({ block: 'nearest' });
-    } catch (problem) { if (problem.status === 401) signIn(machine); else refuse(problem); } finally { send.disabled = false; }
+    } catch (problem) { if (problem.status === 401) signIn(machine); else refuse(problem); } finally { send.disabled = more.disabled = false; }
   });
   dialog.replaceChildren(el('header', {}, el('h2', { id: 'form-title', text: '登记一台机器' }), el('button.form-close', { type: 'button', 'aria-label': '关闭', text: '×', onclick: () => dialog.close() })), form);
   if (!dialog.open) dialog.showModal();

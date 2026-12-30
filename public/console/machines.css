@@ -10,6 +10,11 @@
 .about, .spot { min-width: 0; }
 .spot { font-size: 14px; overflow-wrap: anywhere; }
 .spot a { display: block; color: var(--line); }
+.blazon { display: block; width: var(--size); height: var(--size); padding: 2px; box-sizing: content-box; background: var(--of); }
+.blazon .emblem { width: 100%; height: 100%; background: #fff; }
+.crest-now { padding-bottom: 1px; }
+.zones li { background: var(--raised); }
+.works-desk .zones li { padding-inline: 8px 0; }
 .asked { border: 1px solid var(--line); }
 .works-desk .asked li { grid-template-columns: 30px minmax(0, 1.1fr) minmax(0, 1fr) auto auto; padding: 8px 10px; background: var(--raised); }
 .asked li:first-child { border-top: 0; }
