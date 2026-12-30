@@ -10,7 +10,7 @@ import { lengthOf } from '../public/chart.js';
 import { ITEMS, guess, itemOf, pictureOf } from '../public/items.js';
 import { mapUrl, readPlace, way } from '../public/place.js';
 import { snap } from '../public/terrain.js';
-import { OUTSIDE, SEA, SIDE, SQUARES, TILE, trace } from '../public/terrain-make.js';
+import { COLORS, OUTSIDE, SEA, SIDE, SQUARES, TILE, trace } from '../public/terrain-make.js';
 import THERE from '../public/terrain-tiles.js';
 import { createApp } from '../server/app.js';
 import { parsePlaces } from '../server/feed.js';
@@ -126,16 +126,31 @@ test('the land covers the worlds, and what is listed is there', () => {
   const folder = new URL('../public/terrain/', import.meta.url);
   const tile = (world, square, a, b) => gunzipSync(readFileSync(new URL(`${world}/${square}/${a}-${b}.gz`, folder)));
   assert.deepEqual(Object.keys(THERE), ['world', 'world_nether', 'world_the_end']);
+  const names = Object.keys(COLORS);
+  const found = new Set();
+  let bytes = 0;
+  const cells = TILE ** 2;
   for (const [world, sizes] of Object.entries(THERE)) for (const square of SQUARES) {
     const across = SIDE / square / TILE;
     const listed = [...sizes[square]].flatMap((there, k) => (there === '1' ? [`${k % across}-${Math.floor(k / across)}.gz`] : []));
     assert.equal(sizes[square].length, across ** 2);
     assert.deepEqual(readdirSync(new URL(`${world}/${square}/`, folder)).sort(), listed.sort(), `${world} ${square}`);
-    const [a, b] = listed[0].slice(0, -3).split('-');
-    const data = tile(world, square, a, b);
-    assert.equal(data.length, 2 * TILE * TILE);
-    assert.ok(data.subarray(0, TILE * TILE).every((v) => v <= OUTSIDE) && data.subarray(TILE * TILE).every((v) => v <= 30));
+    for (const file of listed) {
+      const packed = readFileSync(new URL(`${world}/${square}/${file}`, folder));
+      bytes += packed.length;
+      const data = gunzipSync(packed);
+      assert.equal(data.length, 3 * cells);
+      for (let k = 0; k < cells; k += 1) {
+        const code = data[2 * cells + k];
+        if (data[k] > OUTSIDE || data[cells + k] > 30 || code >= names.length || (code > 0) !== (data[k] < SEA)) {
+          assert.fail(`Invalid terrain in ${world}/${square}/${file} at ${k}`);
+        }
+        if (code && square === 64) found.add(names[code]);
+      }
+    }
   }
+  for (const name of ['grass', 'sand', 'snow', 'mesa', 'cherry', 'mushroom', 'jungle', 'warped', 'crimson', 'basalt', 'end']) assert.ok(found.has(name), name);
+  assert.ok(bytes < 9.4 * 1024 ** 2, 'keep the three worlds below twice the original size');
   /** Eighths of sea at a place. */
   const at = (world, square, x, z) => { const [i, j] = [x, z].map((v) => Math.floor((v + SIDE / 2) / square)); return tile(world, square, Math.floor(i / TILE), Math.floor(j / TILE))[(j % TILE) * TILE + (i % TILE)]; };
   for (const square of SQUARES) {

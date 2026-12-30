@@ -8,6 +8,8 @@ const KEPT = 260; // pictures
 /** The size of the squares that goes with a scale, given in pixels per block. */
 function squareFor(s, ratio) {
   const sharp = s * Math.min(ratio, 1.6);
+  // The world overview uses one relief grid on both standard and high-density screens.
+  if (s < 0.013) return s * 512 >= FINE ? 512 : 1024;
   let square = SQUARES.find((q) => q * sharp >= FINE) ?? SQUARES.at(-1);
   while (square <= SQUARES[0] && square / 2 * sharp >= ROUND) square /= 2;
   return square;

@@ -88,7 +88,7 @@ section.addEventListener('click', (e) => {
   const link = e.target.closest('a');
   if (!atlas || !link) return;
   const ready = rules?.type === 'speculationrules' && link.hash && !(e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey);
-  try { sessionStorage.setItem('repre-view', JSON.stringify({ ...atlas.view(), at: Date.now(), ...(ready && { goal: link.hash }) })); } catch { return; /* it begins with its own */ }
+  try { sessionStorage.setItem('repre-view', JSON.stringify({ ...atlas.view(), group: link.dataset.group, at: Date.now(), ...(ready && { goal: link.hash }) })); } catch { return; /* it begins with its own */ }
   if (!ready) return;
   e.preventDefault();
   document.documentElement.classList.add('going'); // as passage.js does for links
