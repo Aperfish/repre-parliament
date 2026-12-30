@@ -45,6 +45,7 @@ export function openStore(dir) {
     PRAGMA busy_timeout = 3000;
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS helpers (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER);
     CREATE TABLE IF NOT EXISTS factions (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, logo TEXT,
       description TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL
@@ -58,6 +59,8 @@ export function openStore(dir) {
       id TEXT PRIMARY KEY, day TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT ''
     );
   `);
+  // Whose session it is: a helper's, or that of the main password.
+  if (!db.prepare('PRAGMA table_info(sessions)').all().some((c) => c.name === 'helper_id')) db.exec('ALTER TABLE sessions ADD COLUMN helper_id TEXT REFERENCES helpers(id) ON DELETE CASCADE');
   const formerNames = openFormerNames(db);
 
   const statements = new Map();
@@ -182,13 +185,23 @@ export function openStore(dir) {
 
     getPasswordHash: () => getMeta('passwordHash'),
     setPasswordHash: (hash) => setMeta('passwordHash', hash),
-    addSession(hash, expiresAt) {
+    /** False when the helper is not there any more. */
+    addSession: (hash, expiresAt, helperId) => transaction(() => {
       sql('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
-      sql('INSERT INTO sessions VALUES (?, ?)').run(hash, expiresAt);
+      if (helperId && !sql('UPDATE helpers SET last_at = ? WHERE id = ?').run(Date.now(), helperId).changes) return false;
+      sql('INSERT INTO sessions (token_hash, expires_at, helper_id) VALUES (?, ?, ?)').run(hash, expiresAt, helperId);
+      return true;
+    }),
+    sessionOf(hash) {
+      const session = sql('SELECT helper_id, name FROM sessions LEFT JOIN helpers ON helpers.id = helper_id WHERE token_hash = ? AND expires_at > ?').get(hash, Date.now());
+      return session ? { owner: session.helper_id === null, name: session.name } : null;
     },
-    hasSession: (hash) => Boolean(sql('SELECT 1 FROM sessions WHERE token_hash = ? AND expires_at > ?').get(hash, Date.now())),
     removeSession: (hash) => sql('DELETE FROM sessions WHERE token_hash = ?').run(hash),
     clearSessions: () => sql('DELETE FROM sessions').run(),
+    // Never part of an export or a daily copy.
+    listHelpers: () => sql('SELECT id, name, hash, created_at AS createdAt, last_at AS lastAt FROM helpers ORDER BY created_at, rowid').all().map((h) => ({ ...h })),
+    addHelper: ({ id, name, hash }) => { sql('INSERT INTO helpers (id, name, hash, created_at) VALUES (?, ?, ?, ?)').run(id, name, hash, Date.now()); },
+    removeHelper: (id) => sql('DELETE FROM helpers WHERE id = ?').run(id).changes > 0,
 
     /** Names the caller may add; throws before anything is written. */
     checkNewNames(factionId, names) {

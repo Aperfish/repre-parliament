@@ -20,7 +20,7 @@
   <h1>议席管理台</h1>
   <form id="login">
     <input type="text" name="username" value="admin" autocomplete="username" hidden>
-    <label>管理密码<input type="password" name="password" autocomplete="current-password" required></label>
+    <label>管理密码或协管密码<input type="password" name="password" autocomplete="current-password" required></label>
     <p class="error" role="alert" hidden></p>
     <button class="btn primary">登录</button>
   </form>
@@ -32,12 +32,13 @@
 
 <div id="desk" hidden>
   <header class="top">
-    <h1>议席管理台</h1>
+    <h1>议席管理台<small id="me" hidden></small></h1>
     <nav>
       <a class="btn" href="/" target="_blank" rel="noopener">查看众议院</a>
       <button type="button" class="btn" id="open-settings">排布与文字</button>
       <button type="button" class="btn" id="open-backup">导出与导入</button>
-      <button type="button" class="btn" id="open-password">修改密码</button>
+      <button type="button" class="btn" id="open-helpers" hidden>协管密码</button>
+      <button type="button" class="btn" id="open-password" hidden>修改密码</button>
       <button type="button" class="btn" id="logout">退出</button>
     </nav>
   </header>

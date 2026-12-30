@@ -206,7 +206,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       if (origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, '来源不受信任');
     }
     if (req.method === 'GET' && path === 'session') {
-      return sendJson(res, 200, { configured: auth.isConfigured(), signedIn: auth.isValid(token(req)) });
+      return sendJson(res, 200, { configured: auth.isConfigured(), signedIn: Boolean(auth.who(token(req))) });
     }
     if (req.method === 'POST' && path === 'login') {
       const { password } = await readJson(req, 4096);
@@ -216,19 +216,28 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       if (result.error) throw new HttpError(401, '密码不正确');
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie(result.token, result.maxAge) });
     }
-    if (!auth.isValid(token(req))) throw new HttpError(401, '登录已失效，请重新登录');
+    const me = auth.who(token(req));
+    if (!me) throw new HttpError(401, '登录已失效，请重新登录');
     if (req.method === 'POST' && path === 'logout') {
       auth.logout(token(req));
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
     }
+    // Passwords, and replacing everything there is, are not for helpers.
+    if (!me.owner && (/^(password|import|helpers)(\/|$)/.test(path))) throw new HttpError(403, '协管密码不能做这个操作，请找站长');
     if (req.method === 'POST' && path === 'password') {
       const { current, next } = await readJson(req, 4096);
       if ([...String(next ?? '')].length < MIN_PASSWORD) throw new InputError(`新密码至少需要 ${MIN_PASSWORD} 位`);
-      const result = await auth.login(clientIp(req), String(current ?? '').slice(0, 200));
+      const result = await auth.changePassword(clientIp(req), String(current ?? '').slice(0, 200), String(next).slice(0, 200));
       if (result.error === 'blocked') throw new HttpError(429, '尝试次数过多，请 10 分钟后再试');
       if (result.error) throw new InputError('当前密码不正确');
-      await auth.setPassword(String(next).slice(0, 200));
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+    }
+
+    if (path === 'helpers' || path.startsWith('helpers/')) {
+      if (req.method === 'POST' && path === 'helpers') { const { name, password } = await readJson(req, 4096); await auth.addHelper(name, String(password ?? '').slice(0, 200)); }
+      else if (req.method === 'DELETE' && path !== 'helpers') auth.removeHelper(path.slice('helpers/'.length));
+      else if (req.method !== 'GET' || path !== 'helpers') throw new HttpError(404, '没有这个接口');
+      return sendJson(res, 200, { helpers: auth.listHelpers() });
     }
 
     const nameRoute = nameRoutes[`${req.method} ${path}`];
@@ -238,7 +247,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const handler = consoleRoutes[`${req.method} ${path}`] ?? (id && consoleRoutes[`${req.method} ${collection}/:id`]);
     if (!handler) throw new HttpError(404, '没有这个接口');
     const extra = await handler(req, url, id);
-    return sendJson(res, 200, { ...extra, state: accounts.mark(store.full()), claims: accounts.forConsole(), requests: accounts.machineRequests(), updatedAt: store.updatedAt() });
+    return sendJson(res, 200, { ...extra, me, state: accounts.mark(store.full()), claims: accounts.forConsole(), requests: accounts.machineRequests(), updatedAt: store.updatedAt() });
   };
 
   const handle = async (req, res) => {

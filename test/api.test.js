@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { createApp } from '../server/app.js';
+import { openStore } from '../server/store.js';
 
 const PASSWORD = 'local-test-password';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -165,6 +166,52 @@ test('an unchanged file is not sent again, even after nginx marks its tag weak',
     const etag = (await call('GET', path)).headers.get('etag');
     for (const tag of [etag, `W/${etag}`]) assert.equal((await call('GET', path, undefined, { 'If-None-Match': tag })).status, 304);
   }
+});
+
+test('a helper has a password of their own, manages the house, and can be shown out', async () => {
+  const main = cookie;
+  const as = async (password) => { const res = await call('POST', '/api/console/login', { password }, { Cookie: '' }); return { status: res.status, Cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '' }; };
+  assert.deepEqual((await api('GET', 'helpers')).body, { helpers: [] });
+  for (const bad of [{ name: '小明', password: 'short' }, { name: ' ', password: 'long-enough-1' }, { name: '小明', password: PASSWORD }]) assert.equal((await api('POST', 'helpers', bad)).status, 422, JSON.stringify(bad));
+  const made = await api('POST', 'helpers', { name: '小明', password: 'helper-password-1' });
+  assert.deepEqual(made.body.helpers.map((h) => [h.name, h.lastAt]), [['小明', null]]);
+  assert.doesNotMatch(JSON.stringify(made.body), /hash|scrypt|helper-password/);
+  for (const bad of [{ name: '小明', password: 'helper-password-2' }, { name: '小红', password: 'helper-password-1' }]) assert.equal((await api('POST', 'helpers', bad)).status, 422);
+  await api('POST', 'helpers', { name: '小红', password: 'helper-password-2' });
+
+  const [ming, hong] = [await as('helper-password-1'), await as('helper-password-2')];
+  assert.deepEqual([ming.status, hong.status], [200, 200]);
+  const state = await api('GET', 'state', undefined, { Cookie: ming.Cookie });
+  assert.deepEqual([state.status, state.body.me], [200, { owner: false, name: '小明' }]);
+  assert.deepEqual((await api('GET', 'state')).body.me, { owner: true, name: null });
+  const notice = await api('POST', 'notices', { day: '2026-12-30', title: '协管发的' }, { Cookie: ming.Cookie });
+  assert.equal(notice.status, 200, 'the daily work is theirs');
+  await api('DELETE', `notices/${notice.body.id}`);
+  for (const [method, path, body] of [['GET', 'helpers'], ['POST', 'helpers', { name: 'x', password: 'helper-password-3' }], ['DELETE', 'helpers/x'], ['POST', 'password', { current: 'helper-password-1', next: 'taken-over-now' }], ['PUT', 'import', state.body.state], ['PUT', '%69mport', state.body.state]]) {
+    assert.equal((await api(method, path, body, { Cookie: ming.Cookie })).status, 403, `${method} ${path}`);
+  }
+  assert.equal((await api('POST', 'password', { current: 'helper-password-1', next: 'taken-over-now' })).status, 422, "a helper's password is not the main one");
+  assert.doesNotMatch(JSON.stringify(state.body.state), /小明|scrypt/, 'exports know nothing of them');
+  for (const file of readdirSync(join(dir, 'backups'))) assert.doesNotMatch(readFileSync(join(dir, 'backups', file), 'utf8'), /小明|scrypt/);
+
+  const { helpers } = (await api('GET', 'helpers')).body;
+  assert.ok(helpers.every((h) => h.lastAt));
+  assert.equal((await api('DELETE', `helpers/${helpers[0].id}`)).body.helpers.length, 1);
+  assert.equal((await api('GET', 'state', undefined, { Cookie: ming.Cookie })).status, 401, 'signed out at once');
+  assert.equal((await as('helper-password-1')).status, 401);
+  assert.equal((await api('GET', 'state', undefined, { Cookie: hong.Cookie })).status, 200, 'the others stay');
+  assert.equal((await api('DELETE', `helpers/${helpers[0].id}`)).status, 422);
+  assert.equal(cookie, main);
+});
+
+test('sessions from before there were helpers stay those of the main password', () => {
+  const old = mkdtempSync(join(tmpdir(), 'repre-old-'));
+  const first = openStore(old);
+  first.db.exec('ALTER TABLE sessions DROP COLUMN helper_id');
+  first.db.prepare('INSERT INTO sessions VALUES (?, ?)').run('abc', Date.now() + 60_000);
+  first.close();
+  const again = openStore(old);
+  try { assert.deepEqual(again.sessionOf('abc'), { owner: true, name: null }); } finally { again.close(); rmSync(old, { recursive: true, force: true }); }
 });
 
 test('changing the password ends every session, and guessing is limited', async () => {

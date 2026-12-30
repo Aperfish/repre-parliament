@@ -96,6 +96,8 @@ Cloudflare 会把 JS/CSS 的浏览器缓存改成 4 小时，所以页面里的�
 
     ssh -t tyvps "docker exec -it repre-parliament node server/set-password.js"
 
+这是主密码。给别人用的“协管密码”在管理台右上角建，每人一个，最多 10 个：能管日常内容，不能改密码、建密码和导入数据，收回后立刻登出。它们只存哈希，在 `parliament.db` 的 `helpers` 表，不进导出文件和 `backups/`。改主密码会让所有人重新登录，协管密码本身不变。
+
 更新程序（在本目录运行，不碰线上数据）：
 
     tar -czf - --exclude=./data --exclude=./test --exclude=./dev --exclude=./.git . | ssh tyvps "tar -xzf - -C /opt/repre-parliament && cd /opt/repre-parliament && docker compose up -d --build"

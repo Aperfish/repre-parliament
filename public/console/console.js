@@ -11,6 +11,7 @@ const $ = (id) => document.getElementById(id);
 const dialog = $('dialog');
 const MIN_PASSWORD = 10;
 let state = null;
+let me = null; // { owner, name }: whose password this is
 
 /* ---- Server ---- */
 async function request(method, path, body) {
@@ -26,7 +27,7 @@ async function request(method, path, body) {
   const data = await res.json().catch(() => ({ error: `服务器返回了意外的内容（${res.status}）` }));
   if (res.status === 401 && path !== 'login') showGate(true);
   if (!res.ok) throw new Error(data.error);
-  if (data.state) { state = data.state; render(); claims.render(data.claims, state); machines.render(data.requests); }
+  if (data.state) { state = data.state; me = data.me; render(); claims.render(data.claims, state); machines.render(data.requests); }
   return data;
 }
 
@@ -84,6 +85,9 @@ const factionOptions = (selected) => state.factions.map((f) => el('option', { va
 function render() {
   $('gate').hidden = true;
   $('desk').hidden = false;
+  $('me').hidden = me.owner;
+  $('me').textContent = `协管：${me.name}`;
+  for (const id of ['open-helpers', 'open-password']) $(id).hidden = !me.owner;
   drawPreview(state.settings);
   const select = $('add').factionId;
   select.replaceChildren(...factionOptions(select.value));
@@ -322,8 +326,8 @@ $('open-backup').addEventListener('click', () => {
     el('div.row', {},
       el('button.btn', { type: 'button', text: '导出数据 (JSON)', onclick: () => download(`众议院-${day}.json`, 'application/json', JSON.stringify(state, null, 1)) }),
       el('button.btn', { type: 'button', text: '导出议会图 (SVG)', onclick: () => download(`议会图-${day}.svg`, 'image/svg+xml', toSvg(state.factions, state.settings)) })),
-    field('导入数据 (JSON)', file), summary,
-  ], { save: '替换现有数据', onsave: async () => { if (!data) throw new Error('请先选择要导入的文件'); await request('PUT', 'import', data); toast(`已导入，共 ${total()} 席`); } });
+    ...(me.owner ? [field('导入数据 (JSON)', file), summary] : []),
+  ], { save: '替换现有数据', onsave: me.owner && (async () => { if (!data) throw new Error('请先选择要导入的文件'); await request('PUT', 'import', data); toast(`已导入，共 ${total()} 席`); }) });
 });
 
 $('open-password').addEventListener('click', () => openDialog('修改密码', [
@@ -339,6 +343,52 @@ $('open-password').addEventListener('click', () => openDialog('修改密码', [
     toast('密码已修改，请用新密码登录');
   },
 }));
+
+/* ---- Passwords for others ---- */
+const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789'; // none that look like another
+function makePassword() {
+  const letters = [];
+  while (letters.length < 16) for (const n of crypto.getRandomValues(new Uint8Array(32))) if (n < LETTERS.length * 8 && letters.length < 16) letters.push(LETTERS[n % LETTERS.length]);
+  return letters.join('').replace(/(.{4})(?=.)/g, '$1-');
+}
+$('open-helpers').addEventListener('click', async () => {
+  const answer = await attempt(() => request('GET', 'helpers'));
+  if (!answer) return;
+  const list = el('ul.helpers');
+  const day = (at) => new Date(at).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' });
+  const draw = (helpers) => {
+    list.replaceChildren(...helpers.map((h) => {
+      let asked = false;
+      const back = el('button.quiet.danger', { type: 'button', text: '收回', 'aria-label': `收回 ${h.name} 的密码`, onclick: async () => {
+        if (!asked) { asked = true; back.textContent = '确定收回'; return; }
+        const done = await attempt(() => request('DELETE', `helpers/${h.id}`));
+        if (done) { draw(done.helpers); toast(`已收回 ${h.name} 的密码，登录着的设备也已退出`); }
+      } });
+      back.addEventListener('blur', () => { asked = false; back.textContent = '收回'; });
+      return el('li', {}, el('span', {}, el('strong', { text: h.name }), el('small', { text: `${day(h.createdAt)}建，${h.lastAt ? `最近登录 ${day(h.lastAt)}` : '还没登录过'}` })), back);
+    }));
+    list.hidden = !helpers.length;
+  };
+  draw(answer.helpers);
+  // Shown as it is typed: it is to be passed on, and cannot be looked up later.
+  const password = el('input', { name: 'password', value: makePassword(), minlength: MIN_PASSWORD, maxlength: 200, required: true, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const form = openDialog('协管密码', [
+    el('p.note', { text: '给每个帮忙的人单独建一个。用它登录后可以管理成员、机器、公告和认领，但不能改密码，也不能导入数据。' }),
+    list,
+    field('给谁用', el('input', { name: 'name', maxlength: 24, required: true, autocomplete: 'off', placeholder: '例如：小明' })),
+    el('div.row', {}, field('密码', password), el('button.btn.fit', { type: 'button', text: '换一个', onclick: () => { password.value = makePassword(); } })),
+    el('p.note', { text: `可以改成自己想的，至少 ${MIN_PASSWORD} 位。建好以后看不到原文，请马上发给对方；忘了就收回重建。` }),
+  ], {
+    save: '新增并复制',
+    onsave: async (f) => {
+      const [name, secret] = [f.name.value.trim(), password.value];
+      await request('POST', 'helpers', { name, password: secret });
+      const copied = await navigator.clipboard.writeText(`管理台 ${location.origin}/console\n密码 ${secret}`).then(() => true, () => false);
+      toast(copied ? `已给${name}建好，网址和密码已复制，发给对方就行` : `已给${name}建好，密码是 ${secret}`);
+    },
+  });
+  form.name.focus();
+});
 
 const claims = createClaims({ request, attempt, toast, openDialog, field, factionOptions });
 const notices = setupNotices({ request, attempt, toast, openDialog, field, getState: () => state });
