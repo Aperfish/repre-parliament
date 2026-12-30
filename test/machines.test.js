@@ -10,7 +10,7 @@ import { clip, lengthOf } from '../public/chart.js';
 import { ITEMS, guess, itemOf, pictureOf } from '../public/items.js';
 import { mapUrl, readPlace, way } from '../public/place.js';
 import { snap } from '../public/terrain.js';
-import { COLORS, OUTSIDE, SEA, SIDE, SQUARES, TILE, trace } from '../public/terrain-make.js';
+import { COLORS, OUTSIDE, SEA, SIDE, SQUARES, TILE, rounded, roundedField, trace } from '../public/terrain-make.js';
 import THERE from '../public/terrain-tiles.js';
 import { createApp } from '../server/app.js';
 import { parsePlaces } from '../server/feed.js';
@@ -124,6 +124,19 @@ test('contours cross signed terrain without painting an area or bridging missing
     trace(field, 2, 0, 0, { shore }, level);
     assert.deepEqual(segments, [[[x, 0], [x, 1]], [[x, 1], [x, 2]]]);
   }
+});
+
+test('the land between the data is the same whether it is worked out place by place or all at once', () => {
+  const side = 24;
+  const grid = { side, wet: new Uint8Array(side * side), high: Uint8Array.from({ length: side * side }, (_, k) => (k * 7919) % 31) };
+  const pick = (k) => grid.high[k];
+  const [u0, v0, step, n] = [3.3, 5.8, 0.25, 40];
+  const field = roundedField(grid, pick, u0, v0, step, n);
+  const block = (u) => (u + 0.5) * SQUARES[0] - SIDE / 2;
+  for (const [i, j] of [[0, 0], [39, 0], [7, 31], [39, 39], [20, 13]]) assert.ok(Math.abs(field[j * n + i] - rounded(grid, pick, block(u0 + i * step), block(v0 + j * step), -1)) < 1e-4, `${i} ${j}`);
+  grid.wet[8 * side + 8] = OUTSIDE;
+  assert.equal(roundedField(grid, pick, u0, v0, step, n), null, 'at the end of the world each place is looked at by itself');
+  assert.equal(roundedField(grid, pick, 18, 5, step, n), null, 'as it is beyond the data');
 });
 
 test('patches fit together', () => {

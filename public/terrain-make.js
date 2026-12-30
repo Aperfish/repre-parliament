@@ -67,7 +67,7 @@ export function trace(wet, n, x0, y0, { dry, shore }, level = SEA) {
 }
 
 /** The finest data at any place, rounded off: a smooth surface through three squares by three of what `pick` finds there. */
-function rounded({ side, wet }, pick, bx, bz, outside) {
+export function rounded({ side, wet }, pick, bx, bz, outside) {
   const [u, v] = [(bx + SIDE / 2) / SQUARES[0] - 0.5, (bz + SIDE / 2) / SQUARES[0] - 0.5];
   const [i, j] = [Math.round(u), Math.round(v)];
   if (i < 1 || j < 1 || i > side - 2 || j > side - 2 || wet[j * side + i] === OUTSIDE) return outside;
@@ -82,6 +82,26 @@ function rounded({ side, wet }, pick, bx, bz, outside) {
     }
   }
   return sum;
+}
+/**
+ * The same for `n` by `n` places `step` cells apart from `u0`, `v0` on, first along the rows and then down them. Null where
+ * the world ends within reach, as there every place has to be looked at by itself.
+ */
+export function roundedField({ side, wet }, pick, u0, v0, step, n) {
+  const along = (from) => Array.from({ length: n }, (_, i) => { const u = from + i * step; const c = Math.round(u); const s = u - c; return [c, 0.5 * (0.5 - s) ** 2, 0.75 - s * s, 0.5 * (0.5 + s) ** 2]; });
+  const [columns, rows] = [along(u0), along(v0)];
+  const [left, right, top, bottom] = [columns[0][0] - 1, columns.at(-1)[0] + 1, rows[0][0] - 1, rows.at(-1)[0] + 1];
+  if (left < 0 || top < 0 || right >= side || bottom >= side) return null;
+  const wide = right - left + 1;
+  const cells = new Float32Array(wide);
+  const across = new Float32Array((bottom - top + 1) * n);
+  for (let j = top; j <= bottom; j += 1) {
+    for (let i = 0; i < wide; i += 1) { const k = j * side + left + i; if (wet[k] === OUTSIDE) return null; cells[i] = pick(k); }
+    for (let i = 0; i < n; i += 1) { const [c, a, b, d] = columns[i]; across[(j - top) * n + i] = a * cells[c - left - 1] + b * cells[c - left] + d * cells[c - left + 1]; }
+  }
+  const out = new Float32Array(n * n);
+  for (let j = 0; j < n; j += 1) { const [c, a, b, d] = rows[j]; const k = (c - top) * n; for (let i = 0; i < n; i += 1) out[j * n + i] = a * across[k - n + i] + b * across[k + i] + d * across[k + n + i]; }
+  return out;
 }
 // Between measured cells, vote by bilinear weight. Never interpolate the palette indices.
 // Keep the nearest dry colour at the coast, even where the coarser outline covers a sea cell.
@@ -288,6 +308,8 @@ export function createMaker() {
       if (grid.wet[k] >= SEA) return -distance * (end ? 8 : Math.max(2, 12 - grid.high[k]));
       return distance * (end ? 14 : Math.max(2, grid.high[k] - 8));
     };
+    const first = (at) => (at * PATCH - RIM + 0.25) * square / grid.square - 0.5;
+    const quick = smooth ? roundedField(grid, relief, first(a), first(b), square / 2 / grid.square, n) : null;
     for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) {
       const x = (a * PATCH - RIM + (i + 0.5) / 2) * square;
       const z = (b * PATCH - RIM + (j + 0.5) / 2) * square;
@@ -298,7 +320,7 @@ export function createMaker() {
         field[to] = NaN;
         continue;
       }
-      const h = smooth ? rounded(grid, relief, x - SIDE / 2, z - SIDE / 2, 0) : relief(k);
+      const h = quick ? quick[to] : smooth ? rounded(grid, relief, x - SIDE / 2, z - SIDE / 2, 0) : relief(k);
       field[to] = h;
       low = Math.min(low, h); high = Math.max(high, h);
       const id = smooth ? coverNear(grid, u - 0.5, v - 0.5) : grid.kind[k];
@@ -306,16 +328,17 @@ export function createMaker() {
       palette.data.set(rgba[kinds[to]], to * 4);
     }
     brush.putImageData(palette, 0, 0);
-    soften(field, n, smooth ? 1 : 2);
-    if (!smooth) soften(field, n, 2);
+    const roomy = square < SQUARES[0]; // closer than the data there is space for more lines
+    soften(field, n, roomy ? 1 : 2);
+    if (!roomy) soften(field, n, 2);
     const shore = new Path2D(), lines = new Path2D(), depths = new Path2D();
     const contour = (level, path) => {
       if (low < level && high >= level) trace(field, n - 1, 0.5, 0.5, { shore: path }, level);
     };
     if (!nether) contour(0, shore);
-    if (!nether && !end) for (const level of (smooth ? [-7.5, -4.5, -2.5] : [-6.5])) contour(level, depths);
+    if (!nether && !end) for (const level of (roomy ? [-7.5, -4.5, -2.5] : smooth ? [-6.5, -3] : [-6.5])) contour(level, depths);
     const levels = end ? [9.5] : nether ? [7.5, 10.5, 13.5, 16.5, 19.5, 21.5, 23.5, 25.5, 27.5]
-      : smooth ? [3.5, 7.5, 11.5, 15.5, 19.5] : [5.5, 11.5, 17.5];
+      : roomy ? [3.5, 7.5, 11.5, 15.5, 19.5] : [5.5, 11.5, 17.5];
     for (const level of levels) contour(level, lines);
     return shapes.set(key, { n, field, kinds, dye, shore, lines, depths });
   }

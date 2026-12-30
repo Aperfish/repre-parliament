@@ -2,7 +2,7 @@
 // (terrain-make.js), so that moving the map is nothing but moving pictures.
 import { PATCH, SIDE, SQUARES, createShop, shelf } from './terrain-make.js';
 
-const [FINE, ROUND] = [2.2, 4.5]; // pixels a square takes at least, of the data and of what is made up between it
+const [FINE, ROUND] = [3.1, 4.5]; // pixels a square takes at least, of the data and of what is made up between it
 const KEPT = 260; // pictures
 
 /** The size of the squares that goes with a scale, given in pixels per block. */
