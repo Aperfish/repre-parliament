@@ -1,5 +1,6 @@
-// The map of the machines: north is up, everything stands where its coordinates say. Behind the pins are the outlines,
-// roads and landmarks that players put on the server's own map, which can be opened here in 3D as well.
+// The map of the machines: north is up, everything stands where its coordinates say. Behind the pins are sea and land,
+// and the outlines, roads and landmarks that players put on the server's own map, which can be opened here in 3D as well.
+import { createCoast } from './coast.js';
 import { el } from './common.js';
 import { icon } from './items.js';
 import { WORLDS, mapUrl } from './place.js';
@@ -21,14 +22,17 @@ const hits = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 export function createAtlas(root, { places, all, onpick }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const ground = svg('svg', { class: 'ground', 'aria-hidden': 'true' });
+  const water = el('canvas.water', { 'aria-hidden': 'true' });
+  const coast = createCoast(water, () => draw());
   const board = el('div.pins');
-  const stage = el('div.plan', { tabindex: 0, role: 'group', 'aria-label': '机器位置图，方向键移动，加减号缩放' }, ground, board);
+  const stage = el('div.plan', { tabindex: 0, role: 'group', 'aria-label': '机器位置图，方向键移动，加减号缩放' }, water, ground, board);
   const worlds = el('div.worlds', { role: 'group', 'aria-label': '选择世界' });
   const measure = el('p.measure', { 'aria-hidden': 'true' }, el('i'), el('span'));
   const tool = (text, label, onclick) => el('button', { type: 'button', text, 'aria-label': label, title: label, onclick });
   const tools = el('div.zoom', {}, tool('+', '放大', () => zoom(1.8)), tool('−', '缩小', () => zoom(1 / 1.8)), tool('全部', '显示全部机器', () => fit()));
   const nothing = el('p.nothing', { text: '这个世界里还没有机器。', hidden: true });
-  root.append(stage, worlds, measure, tools, nothing);
+  const legend = el('p.legend', {}, el('i.dry'), '陆地', el('i.wet'), '海洋');
+  root.append(stage, worlds, legend, measure, tools, nothing);
 
   let machines = [];
   let world = 'world';
@@ -90,7 +94,7 @@ export function createAtlas(root, { places, all, onpick }) {
     const [first] = members;
     const one = members.length === 1;
     const node = el(one ? 'button.pin' : 'button.pin.many', { type: 'button', 'aria-label': one ? first.name : `这里有 ${members.length} 台：${members.map((m) => m.name).join('、')}`, onclick: () => (one ? onpick(first.id) : open(members)) },
-      el('span.tile', {}, icon(members.find((m) => m.items.length)?.items[0] ?? '', 26), !one && el('b', { text: members.length })), el('span.name', { text: one ? first.name : `${members.length} 台` }));
+      el('span.tile', {}, icon(members.find((m) => m.items.length)?.items[0], one ? 32 : 24), !one && el('b', { text: members.length })), el('span.name', { text: one ? first.name : `${members.length} 台` }));
     node.dataset.status = one ? first.status : 'on';
     pins.set(key, node);
     board.append(node);
@@ -118,6 +122,8 @@ export function createAtlas(root, { places, all, onpick }) {
     });
     for (const [key, node] of pins) if (!used.has(key)) { node.remove(); pins.delete(key); }
     backdrop([w, h], at, taken);
+    legend.hidden = world !== 'world'; // only there is a sea
+    if (legend.hidden) coast.clear(); else coast.draw(view, [w, h]);
     nothing.hidden = here().length > 0;
   }
 
@@ -146,8 +152,12 @@ export function createAtlas(root, { places, all, onpick }) {
     const least = list.length > 1 ? 40 : 6000; // blocks to be seen around a single one
     fly({ x: (a + b) / 2, z: (c + d) / 2, s: Math.min((w - 170) / Math.max(b - a, least), (h - 190) / Math.max(d - c, least)) }, jump);
   }
-  function zoom(by, [px, py] = size().map((v) => v / 2), jump) {
+  /** Without a point it is the chosen machine that stays where it is, if it is in sight, or else the middle. */
+  function zoom(by, point, jump) {
     const [w, h] = size();
+    const m = here().find((one) => one.id === picked);
+    const spot = m && [(m.place.x - view.x) * view.s + w / 2, (m.place.z - view.z) * view.s + h / 2];
+    const [px, py] = point ?? (spot && spot[0] > 0 && spot[1] > 0 && spot[0] < w && spot[1] < h ? spot : [w / 2, h / 2]);
     const s = clamp(view.s * by);
     const [x, z] = [view.x + (px - w / 2) / view.s, view.z + (py - h / 2) / view.s]; // stays under the pointer
     fly({ x: x - (px - w / 2) / s, z: z - (py - h / 2) / s, s }, jump);

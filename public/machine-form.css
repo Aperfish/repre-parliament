@@ -10,7 +10,7 @@
 .chosen i { margin-left: 2px; font-style: normal; font-size: 18px; line-height: 1; color: var(--text); }
 .offers .own { padding-left: 11px; border-style: dashed; }
 :is(.chosen, .offers) button:hover { border-color: var(--line); color: var(--white); }
-:is(.chosen, .offers) .item { flex: none; padding: 1px; background: #dfe5e6; }
+:is(.chosen, .offers) .item { flex: none; padding: 2px; background: #dfe5e6; }
 .where { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 6px 8px; align-items: end; }
 .where > p { grid-column: 1 / -1; margin: 0; font-size: 14px; line-height: 1.5; }
 .where .told { min-height: 1.5em; color: var(--good); }

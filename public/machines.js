@@ -72,9 +72,9 @@ function row(m) {
     } }), link));
   return el('li.machine', { id: `m-${m.id}`, 'data-status': m.status },
     el('button.who', { type: 'button', 'aria-expanded': 'false', 'aria-controls': `d-${m.id}`, onclick: () => pick(m.id === picked ? null : m.id) },
-      el('span.tile', {}, icon(m.items[0] ?? '', 34)),
+      el('span.tile', {}, icon(m.items[0], 32)),
       el('span.what', {}, el('strong', {}, m.name, STATUS[m.status] && el('em', { text: STATUS[m.status] })),
-        el('span.makes', {}, ...(m.items.length ? m.items.map((item) => el('span', {}, icon(item, 18), item)) : ['还没填产出']))),
+        el('span.makes', {}, ...(m.items.length ? m.items.map((item) => el('span', {}, icon(item, 16), item)) : ['还没填产出']))),
       el('span.world', { text: WORLDS[m.place.world] }), el('i.sign', { 'aria-hidden': 'true' })),
     key, el('p.walk', {}, compass(m), walk(m)), details);
 }
@@ -97,7 +97,7 @@ function drawGoods() {
   const counts = new Map();
   for (const m of machines) for (const item of m.items) counts.set(item, (counts.get(item) ?? 0) + 1);
   const place = (name) => { const i = ITEMS.findIndex((item) => item.name === name); return i < 0 ? Infinity : i; };
-  for (const [name] of [...counts].sort(([a, x], [b, y]) => y - x || place(a) - place(b))) goods.set(name, el('button', { type: 'button', 'aria-pressed': 'false', onclick: () => want(name) }, icon(name, 26), name));
+  for (const [name] of [...counts].sort(([a, x], [b, y]) => y - x || place(a) - place(b))) goods.set(name, el('button', { type: 'button', 'aria-pressed': 'false', onclick: () => want(name) }, icon(name, 24), name));
   const rest = el('button.rest', { type: 'button', text: `全部 ${goods.size} 种`, onclick: () => $('goods').classList.remove('short') });
   $('goods').replaceChildren(...goods.values(), rest);
   $('goods').classList.toggle('short', goods.size > FIRST + 2);
@@ -184,7 +184,7 @@ function drawMine() {
 addEventListener('account', ({ detail }) => { account = detail; $('add').hidden = !detail.enabled; drawMine(); });
 
 /* ---- Start ---- */
-$('footing').textContent = `/phome 是小镇的公共传送点，只有${settings.town ? `${settings.town}的` : ''}镇民能用。位置图的底图和 3D 地图来自服务器官网。`;
+$('footing').textContent = `/phome 是小镇的公共传送点，只有${settings.town ? `${settings.town}的` : ''}镇民能用。海岸线、地标和 3D 地图来自服务器官网。物品图标来自 Minecraft Wiki，版权归 Mojang。`;
 drawGoods();
 search();
 const waiting = draft.get();

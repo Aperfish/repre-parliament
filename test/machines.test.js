@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { createFakeBlog } from '../dev/fake-blog.js';
-import { ITEMS, guess } from '../public/items.js';
+import { FILES, OUTSIDE, PATCH, SIDE, halve, settle, trace } from '../public/coast.js';
+import { ITEMS, guess, itemOf } from '../public/items.js';
 import { mapUrl, readPlace, way } from '../public/place.js';
 import { createApp } from '../server/app.js';
 import { parsePlaces } from '../server/feed.js';
@@ -68,11 +70,72 @@ test('the way from a teleport is told by compass, distance and height', () => {
   assert.deepEqual([to(2, 65, 1), to(1, 40, 1), to(9, 9, 9, 'world_nether')], ['', '往下 24 格', undefined]);
 });
 
-test('every item has a drawing of its own name, and is found by other words too', () => {
+test('every item has a picture, and is found by other words too', () => {
   assert.equal(new Set(ITEMS.map((i) => i.name)).size, ITEMS.length);
-  for (const { name, color } of ITEMS) { assert.match(color, /^#[\da-f]{6}$/i, name); assert.ok([...name].length <= 16); }
+  const picture = (file) => new URL(`../public/img/items/${file}.png`, import.meta.url);
+  for (const { name, file } of ITEMS) { assert.ok(existsSync(picture(file)), name); assert.ok([...name].length <= 16); }
+  assert.ok(existsSync(picture(itemOf('没见过的东西').file)));
+  assert.equal(readdirSync(new URL('../public/img/items/', import.meta.url)).length, new Set(ITEMS.map((i) => i.file)).size + 1, 'and there are no others');
   assert.deepEqual([guess('铁')[0].name, guess('潜影盒')[0].name, guess(' ').length], ['铁锭', '潜影壳', 0]);
   assert.ok(guess('烟花').some((i) => i.name === '火药'));
+});
+
+/** Collects what trace() draws: the area of the filled parts, and the length of the shore. */
+function survey(rows, patch = [0, 0]) {
+  const side = rows.length;
+  const pen = () => { const shapes = []; return { shapes, moveTo: (...p) => shapes.push([p]), lineTo: (...p) => shapes.at(-1).push(p), closePath() {} }; };
+  const pens = { land: pen(), sea: pen(), shore: pen() };
+  trace({ side, v: Uint8Array.from(rows.flat()) }, ...patch, pens);
+  const area = ({ shapes }) => shapes.reduce((sum, s) => sum + s.reduce((a, [x, y], i) => { const [u, v] = s[(i + 1) % s.length]; return a + (x * v - u * y) / 2; }, 0), 0);
+  const length = ({ shapes }) => shapes.reduce((sum, [[x, y], [u, v]]) => sum + Math.hypot(u - x, v - y), 0);
+  return { land: area(pens.land), sea: area(pens.sea), shore: length(pens.shore), lines: pens.shore.shapes };
+}
+test('the coast runs between sea and land, and not along the end of the world', () => {
+  const [L, M, S, X] = [0, 4, 8, OUTSIDE];
+  assert.deepEqual(survey([[L, L, S, S], [L, L, S, S], [L, L, S, S], [L, L, S, S]]), { land: 9, sea: 4.5, shore: 3, lines: [0, 1, 2].map((y) => [[1.5, y], [1.5, y + 1]]) });
+  assert.equal(survey([[L, M, S], [L, M, S], [L, M, S]]).sea, 2, 'a mixed square lies on the line');
+  const island = survey([[S, S, S], [S, L, S], [S, S, S]]);
+  assert.deepEqual([island.land, island.sea, island.lines.length], [4, 3.5, 4]);
+  assert.equal(survey([[L, S], [S, L]]).lines.length, 2, 'two dry corners are two lines');
+  for (const rows of [[[L, S], [S, L]], [[S, L], [L, S]]]) for (const [[x, y], [u, v]] of survey(rows).lines) assert.equal(Math.hypot(u - x, v - y), Math.SQRT1_2, 'each goes round its own corner');
+  assert.deepEqual([survey([[S, S, X], [S, S, X], [S, S, X]]).shore, survey([[S, S, X], [S, S, X], [S, S, X]]).sea], [0, 3]);
+  assert.deepEqual(survey([[X, X], [X, X]]), { land: 0, sea: 0, shore: 0, lines: [] });
+});
+
+test('patches fit together, and the coarser coast has as much sea', () => {
+  const side = 130;
+  const v = Uint8Array.from({ length: side * side }, (_, k) => (Math.sin(k % side / 9) + Math.cos(Math.floor(k / side) / 7) > 0 ? 8 : 0));
+  const rows = Array.from({ length: side }, (_, j) => [...v.slice(j * side, (j + 1) * side)]);
+  const patches = Array.from({ length: Math.ceil(side / PATCH) }, (_, k) => k);
+  const all = patches.flatMap((b) => patches.map((a) => survey(rows, [a, b])));
+  assert.equal(Math.round(all.reduce((sum, p) => sum + p.land, 0)), (side - 1) ** 2, 'nothing twice, nothing missing');
+  const wet = (g) => g.v.reduce((sum, x) => sum + x, 0) / 8 / g.v.length;
+  const half = halve({ square: 64, side, v });
+  assert.deepEqual([half.square, half.side], [128, 65]);
+  assert.ok(Math.abs(wet(half) - wet({ v })) < 0.01);
+});
+
+test('specks are left out of the coarse coast, but not at the end of the world', () => {
+  const side = 9;
+  const land = (...at) => { const v = new Uint8Array(side * side).fill(8); for (const [x, y] of at) v[y * side + x] = 0; return v; };
+  const dry = ({ v }) => v.reduce((n, x) => n + (x < 4), 0);
+  const [small, large] = [[[4, 4], [5, 4], [4, 5], [5, 5]], [[4, 4], [5, 4], [4, 5], [5, 5], [6, 5]]];
+  assert.deepEqual([dry(settle({ side, v: land(...small) })), dry(settle({ side, v: land(...large) })), dry(settle({ side, v: land([0, 3]) }))], [0, 5, 1]);
+  const edge = land([4, 4]);
+  edge[4 * side + 5] = OUTSIDE;
+  assert.deepEqual([dry(settle({ side, v: edge })), settle({ side, v: edge }).v[4 * side + 5]], [1, OUTSIDE]);
+});
+
+test('the data of the coast covers the world', () => {
+  for (const [square, name] of FILES) {
+    const v = gunzipSync(readFileSync(new URL(`../public/coast/${name}`, import.meta.url)));
+    const side = SIDE / square;
+    assert.equal(v.length, side * side, name);
+    const at = (x, z) => v[Math.floor((z + SIDE / 2) / square) * side + Math.floor((x + SIDE / 2) / square)];
+    assert.ok(v.every((x) => x <= OUTSIDE));
+    assert.equal(at(-101000, -101000), OUTSIDE);
+    assert.ok([[-20249, 3911], [0, 0], [56022, 56032]].every(([x, z]) => at(x, z) < OUTSIDE));
+  }
 });
 
 test('of the map only outlines, roads and named landmarks are taken', () => {

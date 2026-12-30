@@ -1,7 +1,7 @@
 .works-desk .waiting { margin-left: 12px; font: 400 15px/1 var(--display); color: var(--key); }
 .works-desk ul { list-style: none; margin: 10px 0 0; padding: 0; }
-.works-desk li { display: grid; grid-template-columns: 30px minmax(0, 1.1fr) minmax(0, 1fr) auto auto; align-items: center; gap: 4px 14px; min-height: 52px; padding: 5px 0; border-top: 1px solid var(--line-dim); }
-.works-desk .item { padding: 2px; background: #dfe5e6; }
+.works-desk li { display: grid; grid-template-columns: 36px minmax(0, 1.1fr) minmax(0, 1fr) auto auto; align-items: center; gap: 4px 14px; min-height: 52px; padding: 5px 0; border-top: 1px solid var(--line-dim); }
+.works-desk .item { box-sizing: content-box; padding: 2px; background: #dfe5e6; }
 .works-desk [data-status='off'] .item { filter: grayscale(1); opacity: .6; }
 .works-desk strong { font-weight: 600; color: var(--white); overflow-wrap: anywhere; }
 .works-desk em { margin-left: 8px; font-style: normal; font-weight: 400; font-size: 13px; color: var(--key); }

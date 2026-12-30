@@ -84,7 +84,7 @@ export function setupMachines({ request, attempt, toast, openDialog, field, getS
     const place = placeOf(m, phome);
     return el('span.spot', {}, phome ? `/phome ${phome.name}` : '没有 PHome', place && el('a', { href: mapUrl(place), target: '_blank', rel: 'noopener', title: '在 3D 地图上看', text: `${WORLDS[place.world]} ${written(place)}` }));
   };
-  const about = (m, ...more) => [icon(m.items[0] ?? '', 30), el('span.about', {}, el('strong', {}, m.name, STATUS[m.status] && el('em', { text: STATUS[m.status] })), el('small', { text: m.items.join('、') || '还没填产出' }), ...more), where(m)];
+  const about = (m, ...more) => [icon(m.items[0], 32), el('span.about', {}, el('strong', {}, m.name, STATUS[m.status] && el('em', { text: STATUS[m.status] })), el('small', { text: m.items.join('、') || '还没填产出' }), ...more), where(m)];
 
   return {
     render(requests) {
