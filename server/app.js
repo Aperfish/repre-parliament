@@ -29,7 +29,7 @@ const csp = (frameAncestors) => [
 const MAP = 'https://map.zenoxs.cn'; // the server's own 3D map, shown inside the page of the machines
 // Cloudflare inserts its visitor-statistics script into pages it proxies. Allowed on the public page only.
 // Pictures in the members' posts come straight from the official site.
-const PAGE_CSP = `${csp("'self' https://asatorina.top https://*.asatorina.top").replace("data: blob:", "data: blob: https://zenoxs.cn")}; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com`;
+const PAGE_CSP = `${csp("'self' https://asatorina.top https://*.asatorina.top").replace("data: blob:", "data: blob: https://zenoxs.cn")}; script-src 'self' 'inline-speculation-rules' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com`;
 const CONSOLE_CSP = csp("'none'");
 
 class HttpError extends Error {

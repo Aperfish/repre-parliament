@@ -113,15 +113,17 @@ function block(z) {
   return node;
 }
 for (const z of zones) rows.set(z.id, block(z));
-/** Coming from the home page, the map begins with what was to be seen on the one there. */
+/** Coming from the home page, the map begins with what was to be seen on the one there, and the address may be on the note. */
 function handedOver() {
   try {
-    const { at, ...view } = JSON.parse(sessionStorage.getItem('repre-view'));
+    const { at, goal, ...view } = JSON.parse(sessionStorage.getItem('repre-view'));
     sessionStorage.removeItem('repre-view');
-    return Date.now() - at < 20_000 ? view : null;
+    if (Date.now() - at > 20_000) return null;
+    if (goal) history.replaceState(null, '', goal);
+    return view;
   } catch { return null; }
 }
-const before = handedOver();
+const before = document.prerendering ? null : handedOver();
 const atlas = createAtlas($('atlas'), { places, all: [...zones, ...machines], picture, onpick: (id) => pick(id, true), from: before });
 
 /** Opens one machine in the list and shows it on the map; from the map, the list also moves to it. */
@@ -249,13 +251,17 @@ $('footing').textContent = `/phome 是小镇的公共传送点，只有${setting
 drawGoods();
 wanted = itemAsked();
 const found = search();
-if (wanted && found.length === 1) pick(found[0].id); else if (before) atlas.fit();
+if (wanted && found.length === 1) pick(found[0].id);
 const waiting = draft.get();
 if (location.hash === '#account' && waiting) { // back from signing in, with something to send
   history.replaceState(null, '', location.pathname);
   addEventListener('account', () => openForm(waiting), { once: true });
 }
 function itemAsked() { let name = ''; try { name = decodeURIComponent(location.hash.split(ITEM)[1] ?? ''); } catch { /* cut short on the way */ } return goods.has(name) ? name : ''; }
+/** To what the address names. */
 function follow() { const id = location.hash.slice(1); if (rows.has(id) && id !== picked) { if (!rows.get(id).isConnected) { wanted = ''; $('seek').value = ''; search(); } pick(id, true); } }
-addEventListener('hashchange', () => { const name = itemAsked(); if (name && name !== wanted) want(name); else follow(); });
+const heed = () => { const name = itemAsked(); if (name && name !== wanted) want(name); else follow(); };
+addEventListener('hashchange', heed);
 follow();
+// Made ready in advance, the page learns only when it is shown where one comes from and what one is looking for.
+if (document.prerendering) document.addEventListener('prerenderingchange', () => { const view = handedOver(); if (view) atlas.take(view); heed(); }, { once: true });

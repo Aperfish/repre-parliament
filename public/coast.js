@@ -1,11 +1,12 @@
 // The coastline behind the map of the machines. dev/coast.mjs made the data out of the biomes on the server's own map:
-// for every square of the overworld how much of it is sea, in eighths. Two files, a coarse one to begin with and a fine
-// one for looking closer.
+// for every square of the overworld how much of it is sea, in eighths. Three files: one for all of it at once, small
+// enough to be there with the page, and finer ones for looking closer.
 export const SIDE = 202752; // blocks: the whole overworld and a little beyond its border, around 0, 0
-export const FILES = [[256, 'far.gz'], [64, 'near.gz']]; // [blocks to a square, file]
+export const FILES = [[1024, 'whole.gz'], [256, 'far.gz'], [64, 'near.gz']]; // [blocks to a square, file]
 export const OUTSIDE = 9; // beyond the border of the world
 const HALF = 4; // from here on it is sea
 const COARSEST = 2048;
+const CALM = 256; // squares from here on lose their specks
 const FINE = 8; // pixels a square takes at least: fewer, and the coast draws more attention than the machines on it
 const SPECK = 5; // islands and lakes of fewer squares are left out until one looks closer
 export const PATCH = 32; // squares to a side of what is traced and kept at a time
@@ -124,13 +125,12 @@ export function createCoast(canvas, redraw) {
     asked.add(name);
     load(name).then((v) => { loaded.set(square, { square, side: SIDE / square, v }); redraw(); }).catch((error) => console.warn('coast:', error.message));
   };
-  /** Squares of this width, made when they are first needed. The fine ones keep every island. */
+  /** Squares of this width, made when they are first needed. */
   const plain = (square) => { if (!loaded.has(square) && loaded.has(square / 2)) loaded.set(square, halve(plain(square / 2))); return loaded.get(square); };
   const gridOf = (square) => {
     if (!grids.has(square)) {
-      for (let q = FILES[0][0] * 2; q <= square; q *= 2) plain(q);
       const grid = plain(square);
-      if (grid) grids.set(square, square < FILES[0][0] ? grid : settle(grid));
+      if (grid) grids.set(square, square < CALM ? grid : settle(grid)); // the fine ones keep every island
     }
     return grids.get(square);
   };
@@ -145,12 +145,13 @@ export function createCoast(canvas, redraw) {
       const ratio = Math.min(2, devicePixelRatio || 1);
       if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
       this.clear();
-      const [far, near] = FILES;
-      ask(far);
-      if (near[0] * 2 * s >= FINE) ask(near);
-      let square = near[0];
+      let square = FILES.at(-1)[0];
       while (square < COARSEST && square * s < FINE) square *= 2;
-      if (square < far[0] && !loaded.has(near[0])) square = far[0]; // until the fine one is here
+      const enough = FILES.findIndex(([width]) => width <= square);
+      ask(FILES[0]);
+      ask(FILES[enough]);
+      const [there] = FILES.slice(0, enough + 1).findLast(([width]) => loaded.has(width)) ?? FILES[0];
+      if (there > square) square = there; // until the finer one is here
       const grid = gridOf(square);
       if (!grid) return;
       const { side } = grid;

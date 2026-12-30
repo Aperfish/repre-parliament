@@ -180,6 +180,8 @@ h1 i { display: block; font-style: normal; animation: rise .8s calc(var(--late) 
 }
 .needle.pointing, .frame.pointing { opacity: 1; }
 
+.turned .chamber :is(h1 i, #subtitle, .chart i, .cell, .cue), .turned .people.first li { animation: none; }
+
 /* The house takes its seats from left to right; the arc around it is drawn along with them. */
 .booting .seat { animation: fade .3s calc(var(--late) + var(--at) * .75s) both; }
 .booting .disc { animation: seat-in .5s calc(var(--late) + var(--at) * .75s) var(--ease) both; }

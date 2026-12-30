@@ -50,7 +50,7 @@ const wide = matchMedia('(min-width: 1100px) and (min-height: 640px)');
 /** What of the map lies under the slanted edges and the switch between the worlds. */
 function room() {
   const cut = parseFloat(getComputedStyle(section).paddingTop);
-  return wide.matches ? [map.clientWidth * 0.2, cut + 110, 110, cut * 0.6 + 80] : [70, 90, 70, 60];
+  return wide.matches ? [map.clientWidth * 0.2, cut + 110, 110, cut * 0.6 + 80] : [70, 116, 70, 64];
 }
 function prepare() {
   atlas = createAtlas(map, { places: [], all: [...zones, ...machines], picture, hrefOf: ({ id }) => `${PAGE}#${id}`, room });
@@ -58,13 +58,36 @@ function prepare() {
   // The other page is fetched ahead, so that going there is one movement and no wait. Its files go into the cache by
   // plain requests, as Safari does not know the link that fetches the page itself.
   for (const name of ['machines.js', 'machine-form.js', 'machines.css', 'machine-form.css']) fetch(new URL(name, import.meta.url), { priority: 'low' }).then((res) => res.arrayBuffer()).catch(() => { /* then it is fetched over there */ });
-  document.head.append(el('link', { rel: 'prefetch', href: PAGE }));
+  setTimeout(foresee, document.documentElement.classList.contains('arriving') ? 1600 : 200);
 }
+/** Has the other page made ready out of sight, where the browser can: but never while one page turns into the other. */
+let rules = null;
+function foresee() {
+  rules?.remove();
+  rules = HTMLScriptElement.supports?.('speculationrules')
+    ? el('script', { type: 'speculationrules', text: JSON.stringify({ prerender: [{ urls: [PAGE], eagerness: 'immediate' }] }) })
+    : el('link', { rel: 'prefetch', href: PAGE });
+  document.head.append(rules);
+}
+addEventListener('pagehide', () => {
+  rules?.remove();
+  clearTimeout(resting);
+  if (before) atlas.show([...zones, ...machines], before); // for when one comes back
+  before = undefined;
+});
+addEventListener('pageshow', ({ persisted }) => { if (persisted && rules) setTimeout(foresee, 1600); });
 new IntersectionObserver(([{ isIntersecting }], observer) => { if (isIntersecting) { observer.disconnect(); prepare(); } }, { rootMargin: '100% 0px' }).observe(section);
-// The map over there begins with what is to be seen here.
-section.addEventListener('click', ({ target }) => {
-  if (!atlas || !target.closest('a')) return;
-  try { sessionStorage.setItem('repre-view', JSON.stringify({ ...atlas.view(), at: Date.now() })); } catch { /* it begins with its own */ }
+// The map over there begins with what is to be seen here. The page made ready is the one without anything chosen on it,
+// so what the link names goes along on the same note.
+section.addEventListener('click', (e) => {
+  const link = e.target.closest('a');
+  if (!atlas || !link) return;
+  const ready = rules?.type === 'speculationrules' && link.hash && !(e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey);
+  try { sessionStorage.setItem('repre-view', JSON.stringify({ ...atlas.view(), at: Date.now(), ...(ready && { goal: link.hash }) })); } catch { return; /* it begins with its own */ }
+  if (!ready) return;
+  e.preventDefault();
+  document.documentElement.classList.add('going'); // as passage.js does for links
+  location.href = PAGE;
 });
 
 /* ---- Coming in: the map is uncovered, then the pins land ---- */

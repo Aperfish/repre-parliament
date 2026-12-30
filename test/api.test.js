@@ -53,8 +53,8 @@ test('a new install shows the 71 seeded members and refuses the console', async 
   assert.match(page.body, /<title>众议院 - 千年科技学院 \| TSL分部<\/title>/);
   assert.ok(page.body.includes('"sd_dt"'));
   assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
-  assert.match(page.headers.get('content-security-policy'), /script-src 'self' https:\/\/static\.cloudflareinsights\.com;/);
-  assert.doesNotMatch((await call('GET', '/console')).headers.get('content-security-policy'), /cloudflareinsights/);
+  assert.match(page.headers.get('content-security-policy'), /script-src 'self' 'inline-speculation-rules' https:\/\/static\.cloudflareinsights\.com;/, 'which pages to make ready may stand in the page, scripts may not');
+  assert.doesNotMatch((await call('GET', '/console')).headers.get('content-security-policy'), /cloudflareinsights|inline/);
 
   assert.deepEqual((await api('GET', 'session')).body, { configured: false, signedIn: false });
   assert.equal((await api('POST', 'login', { password: '' })).status, 409);

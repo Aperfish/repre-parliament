@@ -23,7 +23,7 @@ const hits = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
  * only looked at: the page scrolls over it, and the pins are links. `room` are the pixels left free around the pins when
  * all are shown: left, top, right, bottom. `from` is what view() said on another map, to begin with.
  */
-const HOLD = 320; // ms a view taken over stays, until the one page has turned into the other
+const HOLD = 760; // ms a view taken over stays: until the one page has turned into the other
 export function createAtlas(root, { places, all, picture, onpick, hrefOf, room = () => [85, 95, 85, 95], from = null }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const ground = svg('svg', { class: 'ground', 'aria-hidden': 'true' });
@@ -43,7 +43,7 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   let world = from?.world ?? 'world';
   let picked = null;
   let view = from && { x: from.x, z: from.z, s: from.s }; // the middle, and pixels per block
-  const held = from ? performance.now() + HOLD : 0;
+  let held = from ? performance.now() + HOLD : 0;
   let flight = 0;
   const pins = new Map(); // by the ids they stand for
   const here = () => machines.filter((m) => m.place.world === world);
@@ -146,7 +146,8 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     const from = view;
     const start = Math.max(performance.now(), held);
     const tick = (now) => {
-      const t = Math.min(1, Math.max(0, now - start) / FLIGHT);
+      if (now < start) { flight = requestAnimationFrame(tick); return; }
+      const t = Math.min(1, (now - start) / FLIGHT);
       const e = 1 - (1 - t) ** 3;
       view = { x: from.x + (target.x - from.x) * e, z: from.z + (target.z - from.z) * e, s: from.s * (target.s / from.s) ** e };
       draw();
@@ -279,8 +280,16 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
       const s = Math.max(view.s, next < Infinity ? (CLOSE * 1.25) / next : 0);
       if (s > view.s || x < 60 || y < 80 || x > w - 60 || y > h - 80) fly({ x: m.place.x, z: m.place.z, s }); else draw();
     },
-    fit,
     view: () => view && { world, ...view },
+    /** The same as beginning with `from`, for a map that is already there. */
+    take({ world: where, x, z, s }) {
+      cancelAnimationFrame(flight);
+      world = where;
+      view = { x, z, s };
+      held = performance.now() + HOLD;
+      drawWorlds();
+      draw();
+    },
     dive,
   };
 }

@@ -20,7 +20,9 @@
 - 动效只动 `transform`、`opacity` 和一次性的 `clip-path`。系统设了“减少动态效果”时全部关闭，内容照常显示。
 - 开场每个标签页只放一次，点一下或滚一下就跳过。
 - 滚动联动用 CSS 的 `animation-timeline`，不支持的浏览器只是少了这层效果。
-- 首页和机器页之间的过渡在 `passage.css`、`passage.js`：两页的地图共用 `view-transition-name: atlas`，切换时地图留在原地滑到新位置，另一页沿斜线切进来，返回时反过来。不支持跨页 View Transitions 的浏览器改用一块斜切的幕布。首页会把地图当时的位置写进 `sessionStorage`，机器页从同一个视角开始。
+- 首页和机器页之间的过渡在 `passage.css`、`passage.js`：两页的地图共用 `view-transition-name: atlas`，切换时地图留在原地滑到新位置，白色的一页带着斜边滑进来，返回时滑出去。不支持跨页 View Transitions 的浏览器改用一块斜切的幕布。
+- 切换时新页面正在加载，主线程很忙，所以过渡里只能动 `transform` 和 `opacity`，由显卡独立完成。浏览器默认会连大小一起动画，`passage.js` 的 `smooth()` 把它换掉了。`clip-path`、`width` 之类一旦加进来，就会重新卡顿。
+- 首页快滚到机器一屏时，支持的浏览器（Chrome、Edge）会在后台把 `/machines` 整页准备好（speculation rules），点击后直接显示。它只认不带 `#` 的地址，所以要打开哪台机器、地图当时的位置，都写在 `sessionStorage` 的 `repre-view` 里带过去。
 - 机器一屏（`sites.js`）与机器页共用 `atlas.js`、`atlas.css`、`register.js`。这里的地图只能看、不能拖，免得挡住滚动；快滚到时才画，并预先取好机器页。
 
 动态和小镇的数据由 `server/feed.js` 在服务端取，存进数据库，对方打不开时继续显示上次的内容，失败后 5 分钟再试：
@@ -49,7 +51,7 @@
 - 一片地方有很多机器时，在管理台“新增区域”：选一个 PHome 和一个派系的徽标，里面的机器共用这个 PHome，登记时只填各自的坐标。前台按区域收在一起，地图上离得近时合成一个点，放大后散开。
 - 坐标框（`public/place.js`）认得 F3+C 复制的内容、3D 地图的网址、游戏里 PHome 的说明文字和三个数字。
 - 平面图（`public/atlas.js`）按坐标画，不依赖官网；“看 3D 实景”嵌入官网的 3D 地图，网址带 `?world=&x=&y=&z=` 就会对准那里。官网打不开时只少了地标和 3D。
-- 海陆分界（`public/coast.js`）是固定数据 `public/coast/`，由 `node dev/coast.mjs` 从官网地图的群系数据生成：主世界每 64×64 格记一次海占多少，放得越大画得越细。世界边界扩大后手动重跑一次，要从官网下载约 46 MB，所以不自动跑。
+- 海陆分界（`public/coast.js`）是固定数据 `public/coast/`，由 `node dev/coast.mjs` 从官网地图的群系数据生成：主世界每 64×64 格记一次海占多少，分三个文件（`whole.gz` 只有 15 KB，看全图够用），放得越大画得越细。世界边界扩大后手动重跑一次，要从官网下载约 46 MB，所以不自动跑。
 - 产出可以选游戏里的全部物品（`public/item-names.js`，由 `node dev/items.mjs <版本>` 从 Mojang 的游戏文件生成，服务器升级后重跑一次）。常用的别名和“经验”“羊毛”这类统称在 `public/items.js`。图标在 `public/img/items/`，按物品 ID 命名，取自 [Minecraft Wiki](https://minecraft.wiki)（`Invicon_*`，版权归 Mojang），Wiki 没有的取自游戏文件。没收录的名字也能填，用木桶图标。
 - 访客登记机器要用博客账号登录，每人一天最多 30 台，管理员在 `/console` 核对、修改、批准后才公开。申请记在 `machine_requests` 表，处理完 90 天后删除，不进导出文件；机器和 PHome 会进导出文件和 `backups/`。
 

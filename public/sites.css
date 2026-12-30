@@ -26,16 +26,16 @@
 .sites .axis { display: none; }
 .sites .pin { text-decoration: none; }
 
-/* The map is uncovered from the slanted edge on, and the pins drop onto it. */
+/* A black sheet slides off the map, and the pins drop onto it. */
 .motion .sites .atlas.reveal { opacity: 1; transform: none; }
-.motion .sites .atlas.reveal:not(.seen) { clip-path: polygon(100% 0, 100% 0, calc(100% - var(--lean)) 100%, calc(100% - var(--lean)) 100%); }
-.motion .sites .atlas.seen { transition: clip-path .95s cubic-bezier(.62, 0, .12, 1); }
+.motion .sites .atlas.reveal::after { content: ''; position: absolute; z-index: 4; inset: 0 -80px 0 0; background: var(--ink); clip-path: polygon(0 0, 100% 0, calc(100% - 80px) 100%, 0 100%); pointer-events: none; }
+.motion .sites .atlas.seen::after { transform: translateX(-100%); transition: transform .9s cubic-bezier(.62, 0, .12, 1); }
 .landing .pin .tile { animation: land .5s calc(.5s + var(--n, 0) * 70ms) var(--ease) backwards; }
 .landing .pin .name { animation: fade .3s calc(.7s + var(--n, 0) * 70ms) backwards; }
 .landing .pin:nth-child(2) { --n: 1; } .landing .pin:nth-child(3) { --n: 2; } .landing .pin:nth-child(4) { --n: 3; } .landing .pin:nth-child(5) { --n: 4; } .landing .pin:nth-child(n + 6) { --n: 5; }
 /* Not when one comes back to it from the page of the machines: then it was there all along. */
 .motion.arriving .sites .reveal { opacity: 1; transform: none; transition: none; }
-.motion.arriving .sites .atlas.reveal:not(.seen) { clip-path: var(--window); }
+.motion.arriving .sites .atlas.reveal::after { display: none; }
 .arriving .landing .pin > * { animation: none; }
 @keyframes land { from { opacity: 0; transform: translateY(-34px); } }
 
@@ -59,4 +59,4 @@
   .worlds button { padding: 0 12px; }
   .enter { justify-self: stretch; }
 }
-@media (prefers-reduced-motion: reduce) { .motion .sites .atlas.reveal:not(.seen) { clip-path: none; } }
+@media (prefers-reduced-motion: reduce) { .motion .sites .atlas.reveal::after { display: none; } }

@@ -7,6 +7,14 @@ export const EASE = 'cubic-bezier(.16, 1, .3, 1)';
 root.classList.add('motion');
 document.addEventListener('visibilitychange', () => root.toggleAttribute('data-page-hidden', document.hidden));
 
+/** The page has come out of the one of the machines, see passage.js. */
+export const turned = root.classList.contains('turned');
+/** While the one page is still turning into the other, whatever would make an entrance is simply there. */
+export function skip(node) {
+  if (!root.classList.contains('arriving')) return;
+  for (const run of node.getAnimations({ subtree: true })) if (run.effect.getComputedTiming().endTime < Infinity && run.timeline === document.timeline) run.finish();
+}
+
 const seen = new IntersectionObserver((entries) => {
   let n = 0;
   for (const { isIntersecting, target } of entries) {
@@ -15,6 +23,7 @@ const seen = new IntersectionObserver((entries) => {
     target.style.setProperty('--wait', `${Math.min(n, 4) * 50}ms`);
     target.classList.add('seen');
     target.dispatchEvent(new Event('seen'));
+    skip(target);
     n += 1;
   }
 }, { rootMargin: '0px 0px -12% 0px' });

@@ -1,7 +1,7 @@
 // 动态: the console's notices, what the members post in the official site's community, and its update log in one list.
 import { el, face } from './common.js';
 import { feed, refreshFeed } from './feed.js';
-import { EASE, reveal, still } from './motion.js';
+import { EASE, reveal, skip, still } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const { notices: posted, factions } = JSON.parse($('state').textContent);
@@ -250,5 +250,6 @@ feed.then((data) => {
   last = data;
   collect(data);
   drawAll(data);
+  skip($('news'));
 });
 reveal(document.querySelector('.news-head'), $('lead'), $('feed'));

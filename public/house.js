@@ -1,7 +1,7 @@
 import { drawChamber, initial, pixelsPerUnit } from './chamber.js';
 import { edgeOf, el, emblem, face, profileUrl, readable, store } from './common.js';
 import { drawGauge } from './gauge.js';
-import { countUp, still, untilOpen } from './motion.js';
+import { countUp, still, turned, untilOpen } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const { settings, factions } = JSON.parse($('state').textContent);
@@ -171,8 +171,7 @@ for (const [button, read, write, key] of [
 
 /* ---- Spread of seats ---- */
 $('spread').hidden = total < 2;
-countUp($('total'), total, { delay: late && late + 200 });
-countUp($('majority'), majority, { delay: late && late + 200 });
+for (const [id, n] of [['total', total], ['majority', majority]]) countUp($(id), n, { delay: late && late + 200, duration: turned ? 1 : 760 });
 {
   const largest = Math.max(0, ...factions.map((f) => f.members.length));
   const span = Math.max(majority, largest) * 1.1;
@@ -247,12 +246,13 @@ addEventListener('keydown', (e) => {
 /* ---- Start ---- */
 showDossier();
 renderList();
+$('list').querySelector('.people')?.classList.add('first');
 // Labels are measured with the real font, so the house waits for it, but not for long.
 const font = document.fonts.load('17px Oxanium');
 await Promise.race([font, new Promise((resolve) => { setTimeout(resolve, 700); })]);
 const stage = svg.parentElement;
 stage.style.setProperty('--late', `${untilOpen()}ms`); // time has passed since the title was set
-stage.classList.add('booting');
+stage.classList.toggle('booting', !turned);
 draw();
 setTimeout(() => stage.classList.remove('booting'), 1500 + untilOpen());
 font.then(() => { if (namesOn) draw(); }, () => {});
