@@ -76,7 +76,12 @@ addEventListener('pagehide', () => {
   before = undefined;
 });
 addEventListener('pageshow', ({ persisted }) => { if (persisted && rules) setTimeout(foresee, 1600); });
-new IntersectionObserver(([{ isIntersecting }], observer) => { if (isIntersecting) { observer.disconnect(); prepare(); } }, { rootMargin: '100% 0px' }).observe(section);
+new IntersectionObserver(([{ isIntersecting, boundingClientRect: { top } }], observer) => {
+  if (!isIntersecting) return;
+  observer.disconnect();
+  // Further down than one can see, it has time until the one page has turned into the other.
+  setTimeout(prepare, top > innerHeight && document.documentElement.classList.contains('arriving') ? 900 : 0);
+}, { rootMargin: '100% 0px' }).observe(section);
 // The map over there begins with what is to be seen here. The page made ready is the one without anything chosen on it,
 // so what the link names goes along on the same note.
 section.addEventListener('click', (e) => {
