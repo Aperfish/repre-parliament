@@ -164,7 +164,7 @@ function dots(ink, { a, b, size, ratio, world }, { field, n, kinds }) {
         if (!Number.isFinite(h) || (h < 0) !== water) continue;
         const depth = Math.min(4, Math.max(0, Math.round((h + 10) / 2)));
         const colour = water ? (end ? VOID : WATER[depth]) : paints[kinds[k]];
-        const radius = ratio * (water ? (end ? 0.94 : 0.82 + depth * 0.13) : 0.77 + Math.min(h, 22) * 0.029);
+        const radius = ratio * (water ? (end ? 0.73 : 0.64 + depth * 0.10) : 0.60 + Math.min(h, 22) * 0.023);
         if (!paths.has(colour)) paths.set(colour, new Path2D());
         const path = paths.get(colour);
         path.moveTo(x + radius, y);
@@ -177,8 +177,8 @@ function dots(ink, { a, b, size, ratio, world }, { field, n, kinds }) {
       ink.fill(path);
     }
   }
-  if (!nether) lattice(true, end ? 17 : 10, 0.73);
-  lattice(false, nether ? 9 : 7, nether ? 0.65 : 0.76);
+  if (!nether) lattice(true, end ? 23 : 14, 0.50);
+  lattice(false, nether ? 13 : 10, nether ? 0.46 : 0.53);
   ink.globalAlpha = 1;
 }
 
