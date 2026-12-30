@@ -3,7 +3,7 @@
 import { RULER, drawChart, hits, lengthOf } from './chart.js';
 import { el } from './common.js';
 import { WORLDS, mapUrl } from './place.js';
-import { COLORS } from './terrain-make.js';
+import { COLORS, VOID, WATER } from './terrain-make.js';
 import { createTerrain, snap } from './terrain.js';
 
 const [FAR, NEAR] = [0.0026, 4]; // pixels per block
@@ -13,9 +13,9 @@ const separation = (dx, dz) => Math.hypot(dx, dz * CLOSE / 66);
 const FLIGHT = 520;
 const [AROUND, SOME, GROWTH] = [20_000, 3, 300]; // blocks that still count as close by, how many of a kind are shown, ms their lines take to grow
 const KEYS = {
-  world: [['#345f82', '海洋'], [COLORS.grass, '草地'], [COLORS.forest, '森林'], [COLORS.sand, '沙地'], [COLORS.mesa, '恶地'], [COLORS.snow, '积雪']],
+  world: [[WATER[3], '海洋'], [COLORS.grass, '草地'], [COLORS.forest, '森林'], [COLORS.sand, '沙地'], [COLORS.mesa, '恶地'], [COLORS.snow, '积雪']],
   world_nether: [[COLORS.wastes, '荒地'], [COLORS.crimson, '绯红森林'], [COLORS.warped, '诡异森林'], [COLORS.basalt, '玄武岩'], [COLORS.soul, '灵魂沙']],
-  world_the_end: [[COLORS.end, '末地石'], [COLORS.crystal, '水晶峰'], ['#1f1832', '虚空']],
+  world_the_end: [[COLORS.end, '末地石'], [COLORS.crystal, '水晶峰'], [VOID, '虚空']],
 };
 const LATIN = { world: 'OVERWORLD', world_nether: 'NETHER', world_the_end: 'THE END' };
 

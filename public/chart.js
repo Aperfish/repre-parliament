@@ -115,7 +115,7 @@ export function drawChart(pen, ratio, [w, h], { x, z, s }, { places, others, pic
       continue;
     }
     line.forEach((p, i) => (i ? pen.lineTo(...p) : pen.moveTo(...p)));
-    if (kind === 'area') { pen.closePath(); pen.fillStyle = 'rgb(244 246 246 / .07)'; pen.fill(); }
+    if (kind === 'area') pen.closePath();
     pen.strokeStyle = 'rgb(25 25 25 / .72)';
     pen.lineWidth = kind === 'area' ? 2.5 : 3.5;
     pen.stroke();

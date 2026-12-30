@@ -8,21 +8,22 @@ export const TILE = 198; // squares to a side of a file
 export const OUTSIDE = 9; // beyond the border of the world
 export const SEA = 4; // eighths, from which on it is sea
 export const PATCH = 66; // squares to a side of one picture
-const RIM = 2; // squares around it that are drawn along, for what reaches over from them
+const RIM = 5; // squares around it that are drawn along, for what reaches over from them
 const SHAPES = 90; // patches kept as paths and heights, for another scale
 
 // Stable indices on disk. Zero means no land cover (sea, void or beyond the map).
 export const COLORS = {
-  none: '#000000', grass: '#a1bd64', forest: '#659852', taiga: '#518166', jungle: '#367642', swamp: '#737e4b',
-  sand: '#ead28c', savanna: '#c1b55a', mesa: '#d37d48', stone: '#96968a', snow: '#eef3eb',
-  cherry: '#f3aebb', mushroom: '#ae829e', river: '#579abe', ice: '#b3dae4',
-  wastes: '#9f4339', crimson: '#80253b', warped: '#258983', basalt: '#66616a', soul: '#947561',
-  end: '#e6e2ab', crystal: '#bbb18f',
+  none: '#000000', grass: '#bde875', forest: '#76c85b', taiga: '#67b78b', jungle: '#37b26a', swamp: '#a3b464',
+  sand: '#ead28c', savanna: '#c1b55a', mesa: '#ff8956', stone: '#bdc1be', snow: '#eef3eb',
+  cherry: '#f3aebb', mushroom: '#df8ecc', river: '#579abe', ice: '#b3dae4',
+  wastes: '#ff805f', crimson: '#ff455f', warped: '#44e1cb', basalt: '#b5aeba', soul: '#ddac81',
+  end: '#e6e2ab', crystal: '#d2b67e',
 };
-const paints = Object.values(COLORS).map((hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
-
-const endStone = Object.keys(COLORS).indexOf('end');
-const woods = new Set(['forest', 'taiga', 'jungle', 'swamp'].map((name) => Object.keys(COLORS).indexOf(name)));
+const paints = Object.values(COLORS);
+const rgba = paints.map((hex) => {
+  const value = parseInt(hex.slice(1), 16);
+  return [value >> 16, (value >> 8) & 255, value & 255, 255];
+});
 
 /**
  * Draws the coast through a field of `n` by `n` cells, given by the eighths of sea at its (n + 1)² corners: `dry` gets
@@ -38,6 +39,7 @@ export function trace(wet, n, x0, y0, { dry, shore }, level = SEA) {
       if (i < n) {
         const k = j * (n + 1) + i;
         c[0] = wet[k]; c[1] = wet[k + 1]; c[2] = wet[k + n + 2]; c[3] = wet[k + n + 1];
+        if (!dry && !Number.isFinite(c[0] + c[1] + c[2] + c[3])) continue;
         for (let q = 0; q < 4; q += 1) { inside[q] = c[q] < level; if (inside[q]) count += 1; }
       }
       if (count === 4 && run < 0) run = i;
@@ -99,87 +101,104 @@ function coverNear(grid, u, v) {
   return weight(top) > weight(bottom) ? top : bottom;
 }
 
-const ocean = [[41, 74, 109], [44, 82, 118], [48, 90, 126], [53, 99, 135], [61, 113, 144]];
-const abyss = [31, 24, 50];
-const beach = [209, 196, 132];
+// The only continuous surface is the paper. The same neutral ink lies between all
+// marks, including at tile edges where an older zoom layer might still be underneath.
+const PAPER = '#101116';
+export const WATER = ['#598cd7', '#599ce3', '#59acec', '#65bef6', '#80d7ff'];
+export const VOID = '#9674d6';
 
-// Halftone on water, opposed hatching on high ground and woodland. The origin is the world's
-// upper left, in device pixels of this layer. No phase reset at a patch, file or viewport edge.
-function print(ink, { world, square, size, a, b, ratio }, { n, land, depth, screen, dry, shore, contours }) {
-  const end = world === 'world_the_end';
-  const face = ink.createImageData(size, size);
-  const sea = ink.createImageData(size, size);
-  const step = Math.round((end ? 14 : 10) * ratio);
-  const pitch = Math.round(11 * ratio);
-  const rows = new Int32Array(size);
-  for (let i = 0; i < size; i += 1) rows[i] = Math.floor((i + 0.5) * PATCH * 2 / size) + RIM * 2;
-  for (let j = 0; j < size; j += 1) {
-    const y = b * size + j;
-    const dy = (y % step + 0.5 - step / 2) / ratio;
-    const offset = Math.floor(y / step) % 2 * Math.floor(step / 2);
-    for (let i = 0; i < size; i += 1) {
-      const x = a * size + i;
-      const k = rows[j] * n + rows[i];
-      const to = (j * size + i) * 4;
-      const type = screen[k];
-      const dx = ((x + offset) % step + 0.5 - step / 2) / ratio;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      const stripe = ((x + type * y) % pitch + pitch) % pitch;
-      const tint = type === 2 ? Math.max(0, 1.7 - dist) * 21 : type ? -32 * Math.min(1, Math.max(0, ratio - stripe)) : 0;
-      face.data[to] = land[k * 3] + tint;
-      face.data[to + 1] = land[k * 3 + 1] + tint;
-      face.data[to + 2] = land[k * 3 + 2] + tint;
-      face.data[to + 3] = 255;
-      if (depth[k] < 0) continue;
-      const base = end ? abyss : ocean[depth[k]];
-      const radius = end ? 1.1 : 1.45 - depth[k] * 0.2;
-      const dot = Math.min(1, Math.max(0, radius + 0.5 - dist)) * (end ? 54 : 44);
-      sea.data[to] = base[0] + dot;
-      sea.data[to + 1] = base[1] + dot;
-      sea.data[to + 2] = base[2] + dot;
-      sea.data[to + 3] = 255;
+// Smooth the estimates before tracing. The complete filter footprint is inside RIM,
+// so a line that leaves one patch arrives in its neighbour at the same angle.
+function soften(field, n, radius) {
+  const tmp = new Float32Array(field.length);
+  for (let pass = 0; pass < 2; pass += 1) {
+    const from = pass ? tmp : field, to = pass ? field : tmp;
+    for (let y = 0; y < n; y += 1) {
+      let sum = 0, count = 0;
+      for (let x = 0; x < n + radius; x += 1) {
+        const add = from[y * n + x], remove = from[y * n + x - 2 * radius - 1];
+        if (x < n && Number.isFinite(add)) { sum += add; count += 1; }
+        if (x > 2 * radius && Number.isFinite(remove)) { sum -= remove; count -= 1; }
+        if (x >= radius) to[(x - radius) * n + y] = Number.isNaN(from[y * n + x - radius]) ? NaN : sum / count;
+      }
     }
   }
-  ink.putImageData(sea, 0, 0);
-  const [plate, pen] = sheet(size, size);
-  pen.putImageData(face, 0, 0);
+}
+
+// Start each lattice at the world origin. Include centres just outside the canvas
+// so both halves of a dot on an edge have exactly the same size and hue.
+function dots(ink, { a, b, size, ratio, world }, { field, n, kinds }) {
+  const end = world === 'world_the_end', nether = world === 'world_nether';
+  const x0 = a * size, y0 = b * size;
+  const sample = (p) => Math.floor(p * PATCH * 2 / size) + 2 * RIM;
+  function lattice(water, spacing, opacity) {
+    const pitch = Math.round(spacing * ratio);
+    const paths = new Map();
+    for (let row = Math.floor(y0 / pitch); row <= Math.ceil((y0 + size) / pitch); row += 1) {
+      const y = row * pitch - y0;
+      const offset = row % 2 * pitch / 2;
+      for (let col = Math.floor((x0 - offset) / pitch); col <= Math.ceil((x0 + size - offset) / pitch); col += 1) {
+        const x = col * pitch + offset - x0;
+        const k = sample(y) * n + sample(x);
+        const h = field[k];
+        if (!Number.isFinite(h) || (h < 0) !== water) continue;
+        const depth = Math.min(4, Math.max(0, Math.round((h + 10) / 2)));
+        const colour = water ? (end ? VOID : WATER[depth]) : paints[kinds[k]];
+        const radius = ratio * (water ? (end ? 0.94 : 0.82 + depth * 0.13) : 0.77 + Math.min(h, 22) * 0.029);
+        if (!paths.has(colour)) paths.set(colour, new Path2D());
+        const path = paths.get(colour);
+        path.moveTo(x + radius, y);
+        path.arc(x, y, radius, 0, Math.PI * 2);
+      }
+    }
+    ink.globalAlpha = opacity;
+    for (const [colour, path] of paths) {
+      ink.fillStyle = colour;
+      ink.fill(path);
+    }
+  }
+  if (!nether) lattice(true, end ? 17 : 10, 0.73);
+  lattice(false, nether ? 9 : 7, nether ? 0.65 : 0.76);
+  ink.globalAlpha = 1;
+}
+
+function print(ink, job, shape) {
+  const { size, ratio, square, a, b, world } = job;
+  const { lines, shore, depths, dye } = shape;
   const scale = size / PATCH;
-  ink.setTransform(scale, 0, 0, scale, (0.5 - a * PATCH) * scale, (0.5 - b * PATCH) * scale);
-  ink.lineCap = ink.lineJoin = 'round';
-  const outline = (width, style) => {
-    ink.lineWidth = Math.min(width * ratio / scale, 2 * RIM - 1);
-    ink.strokeStyle = style;
-    ink.stroke(shore);
-  };
-  const close = square <= 128 && scale / ratio >= 4;
-  outline(close ? 11 : 7, end ? '#46335f' : 'rgb(149 221 222 / .34)');
-  outline(close ? 8 : 4, end ? '#302345' : '#48809a');
-  outline(close ? 4 : 2, end ? '#847493' : '#264950');
+  const unit = scale / 2;
+  ink.fillStyle = PAPER;
+  ink.fillRect(0, 0, size, size);
+  dots(ink, job, shape);
+
+  // The palette is a brush for contour strokes only. Never draw it onto the map.
   ink.save();
-  ink.clip(dry);
-  ink.resetTransform();
-  ink.drawImage(plate, 0, 0);
-  ink.scale(scale / 2, scale / 2);
+  ink.scale(unit, unit);
   ink.translate(-2 * RIM, -2 * RIM);
-  ink.strokeStyle = 'rgb(33 30 26 / .48)';
-  ink.lineWidth = ratio * 2 / scale;
-  ink.stroke(contours);
+  ink.lineCap = ink.lineJoin = 'round';
+  const stroke = (path, colour, width, opacity) => {
+    ink.strokeStyle = colour;
+    ink.globalAlpha = opacity;
+    ink.lineWidth = width * ratio / unit;
+    ink.stroke(path);
+  };
+  stroke(depths, '#66baff', 0.85, 0.52);
+  stroke(lines, ink.createPattern(dye, 'no-repeat'), world === 'world_nether' ? 1.35 : 1.1, 0.97);
+  stroke(shore, world === 'world_the_end' ? COLORS.end : '#eddfae', 1.15, 0.9);
   ink.restore();
-  outline(close ? 1.3 : 0.65, end ? '#fff9c1' : '#efe7b6');
 
   // At walking distance, show Minecraft's actual chunk boundaries. Start the stroke
   // inside each chunk, so a boundary coincident with a patch edge is printed exactly once.
   const chunk = 16 * scale / square;
   if (chunk >= 32 * ratio) {
     ink.resetTransform();
-    ink.globalCompositeOperation = 'source-atop';
     ink.fillStyle = 'rgb(255 255 240 / .22)';
-    const lines = (index, draw) => {
+    const boundaries = (index, draw) => {
       const first = index * PATCH * square / 16;
       for (let k = Math.ceil(first); k < first + PATCH * square / 16; k += 1) draw(Math.round((k - first) * chunk));
     };
-    lines(a, (x) => ink.fillRect(x, 0, ratio, size));
-    lines(b, (y) => ink.fillRect(0, y, size, ratio));
+    boundaries(a, (x) => ink.fillRect(x, 0, ratio, size));
+    boundaries(b, (y) => ink.fillRect(0, y, size, ratio));
   }
 }
 
@@ -232,89 +251,73 @@ export function createMaker() {
     }
     return grid.tiles.get(name);
   };
-  /** What a patch is made of: a grid with its coast, one with its heights, twice as fine if there is one, and when both are there. */
+  /** Load the entire smoothing and interpolation margin before building any paths. */
   function sources({ world, square, a, b }) {
     const grid = gridOf(world, Math.max(SQUARES[0], square));
-    const rock = square >= 256 ? grid : gridOf(world, Math.max(SQUARES[0], square / 2));
     const waits = [];
-    for (const one of new Set([grid, rock])) {
-      const tile = (squares) => Math.min(one.across - 1, Math.max(0, Math.floor(squares * square / one.square / TILE)));
-      const margin = RIM + 2 * one.square / square; // interpolation can reach beyond a patch rim
-      for (let j = tile(b * PATCH - margin); j <= tile((b + 1) * PATCH + margin); j += 1) for (let i = tile(a * PATCH - margin); i <= tile((a + 1) * PATCH + margin); i += 1) if (THERE[world]?.[one.square]?.[j * one.across + i] === '1') waits.push(tileOf(one, i, j));
+    const tile = (squares) => Math.min(grid.across - 1, Math.max(0, Math.floor(squares * square / grid.square / TILE)));
+    const margin = RIM + 2 * grid.square / square;
+    for (let j = tile(b * PATCH - margin); j <= tile((b + 1) * PATCH + margin); j += 1) {
+      for (let i = tile(a * PATCH - margin); i <= tile((a + 1) * PATCH + margin); i += 1) {
+        if (THERE[world]?.[grid.square]?.[j * grid.across + i] === '1') waits.push(tileOf(grid, i, j));
+      }
     }
-    return { grid, rock, there: Promise.all(waits) };
+    return { grid, there: Promise.all(waits) };
   }
 
-  /**
-   * The paths of the coast in one patch of squares of `square` blocks, and its relief with two pixels to a square. `grid`
-   * has the coast and `rock` the heights; both are the finest there is when the squares are smaller than that.
-   */
-  function shape(grid, rock, square, a, b) {
+  function shape(grid, square, a, b) {
     const key = `${grid.key} ${square} ${a} ${b}`;
     const known = shapes.get(key);
     if (known) return known;
-    const [i0, j0, half] = [a * PATCH - RIM, b * PATCH - RIM, square / 2];
-    const cells = PATCH + 2 * RIM;
-    const made = square < SQUARES[0];
-    const block = (squares) => squares * square - SIDE / 2;
-    const wet = new Float32Array((cells + 1) ** 2);
-    for (let j = 0; j <= cells; j += 1) for (let i = 0; i <= cells; i += 1) {
-      const [x, y] = [i0 + i, j0 + j];
-      const there = x >= 0 && y >= 0 && x < grid.side && y < grid.side;
-      wet[j * (cells + 1) + i] = made ? rounded(grid, (k) => grid.wet[k], block(x + 0.5), block(y + 0.5), OUTSIDE) : there ? grid.wet[y * grid.side + x] : OUTSIDE;
-    }
-    const paths = { dry: new Path2D(), shore: new Path2D() };
-    trace(wet, cells, i0, j0, paths);
-
-    const n = cells * 2;
-    const heights = new Float32Array((n + 2) ** 2); // with a margin
-    const smooth = half < SQUARES[0];
-    const wide = smooth ? (SQUARES[0] / half) ** 0.55 : 1; // what is rounded off rises over more pixels
-    const onLand = (k) => (rock.wet[k] < SEA ? rock.high[k] : 9);
-    for (let j = 0; j < n + 2; j += 1) for (let i = 0; i < n + 2; i += 1) {
-      const [x, z] = [block(i0 + (i - 0.5) / 2), block(j0 + (j - 0.5) / 2)];
-      let h;
-      if (smooth) h = rounded(rock, onLand, x, z, 10);
-      else {
-        const [u, v] = [Math.floor((x + SIDE / 2) / rock.square), Math.floor((z + SIDE / 2) / rock.square)];
-        h = u < 0 || v < 0 || u >= rock.side || v >= rock.side ? 10 : onLand(v * rock.side + u);
-      }
-      heights[j * (n + 2) + i] = h;
-    }
-    // A stepped wash over the biome colour. Use only differences in the estimated heights.
-    const land = new Uint8ClampedArray(n * n * 3);
-    const screen = new Int8Array(n * n);
-    const depth = new Int8Array(n * n).fill(-1);
+    // One sample per half-square. Positive values are relative land heights, negative
+    // values represent depth. Zero is the shoreline, not a measured elevation.
+    const n = 2 * (PATCH + 2 * RIM);
+    const field = new Float32Array(n * n);
     const end = grid.world === 'world_the_end';
     const nether = grid.world === 'world_nether';
-    const under = (k) => (grid.wet[k] >= SEA ? Math.min(10, grid.high[k]) : 10);
+    const kinds = new Uint8Array(n * n);
+    const fallback = paints.indexOf(end ? COLORS.end : COLORS.sand);
+    const [dye, brush] = sheet(n, n);
+    const palette = brush.createImageData(n, n);
+    const smooth = square < 2 * SQUARES[0];
+    let low = Infinity, high = -Infinity;
+    const relief = (k) => {
+      if (nether) return grid.high[k];
+      // Move a mixed cell nearer to the shoreline than a purely dry or wet one.
+      const distance = Math.max(0.25, Math.abs(grid.wet[k] - SEA) / SEA);
+      if (grid.wet[k] >= SEA) return -distance * (end ? 8 : Math.max(2, 12 - grid.high[k]));
+      return distance * (end ? 14 : Math.max(2, grid.high[k] - 8));
+    };
     for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) {
-      const c = (j + 1) * (n + 2) + i + 1;
+      const x = (a * PATCH - RIM + (i + 0.5) / 2) * square;
+      const z = (b * PATCH - RIM + (j + 0.5) / 2) * square;
+      const u = x / grid.square, v = z / grid.square;
+      const k = Math.floor(v) * grid.side + Math.floor(u);
       const to = j * n + i;
-      const x = (i0 + (i + 0.5) / 2) * square;
-      const z = (j0 + (j + 0.5) / 2) * square;
-      const u = Math.floor(x / grid.square), v = Math.floor(z / grid.square);
-      if (u < 0 || v < 0 || u >= grid.side || v >= grid.side) continue;
-      const k = v * grid.side + u;
-      if (grid.wet[k] === OUTSIDE) continue;
-      const water = made ? rounded(grid, under, x - SIDE / 2, z - SIDE / 2, 10) : under(k);
-      depth[to] = Math.max(0, Math.min(4, Math.round(water / 2) - 1));
-      const id = smooth ? coverNear(rock, x / rock.square - 0.5, z / rock.square - 0.5)
-        : rock.kind[Math.floor(z / rock.square) * rock.side + Math.floor(x / rock.square)];
-      const base = id ? paints[id] : end ? paints[endStone] : beach;
-      const slope = (heights[c + 1] - heights[c - 1] + heights[c + n + 2] - heights[c - n - 2]) * wide;
-      const relief = Math.round(Math.min(3, Math.max(-4, slope * 0.38))) * 8;
-      const h = heights[c];
-      const tint = relief * (smooth ? 1 : 0.35) + (Math.floor(h / 4) - 3) * 2;
-      for (let p = 0; p < 3; p += 1) land[to * 3 + p] = (end || nether ? base[p] : base[p] * 0.81 + 22) + tint;
-      screen[to] = h >= 23 || end ? 1 : nether ? (h < 10 ? -1 : 2) : woods.has(id) ? -1 : 0;
+      if (u < 0 || v < 0 || u >= grid.side || v >= grid.side || grid.wet[k] === OUTSIDE) {
+        field[to] = NaN;
+        continue;
+      }
+      const h = smooth ? rounded(grid, relief, x - SIDE / 2, z - SIDE / 2, 0) : relief(k);
+      field[to] = h;
+      low = Math.min(low, h); high = Math.max(high, h);
+      const id = smooth ? coverNear(grid, u - 0.5, v - 0.5) : grid.kind[k];
+      kinds[to] = id || fallback;
+      palette.data.set(rgba[kinds[to]], to * 4);
     }
-    // A few widely spaced contours only where the interpolated slopes have room.
-    const contours = new Path2D();
-    if (made && !end) for (const level of nether ? [10, 16, 21, 26] : [17, 22, 27]) {
-      trace(heights, n + 1, -0.5, -0.5, { shore: contours }, level);
-    }
-    return shapes.set(key, { ...paths, contours, n, land, depth, screen });
+    brush.putImageData(palette, 0, 0);
+    soften(field, n, smooth ? 1 : 2);
+    if (!smooth) soften(field, n, 2);
+    const shore = new Path2D(), lines = new Path2D(), depths = new Path2D();
+    const contour = (level, path) => {
+      if (low < level && high >= level) trace(field, n - 1, 0.5, 0.5, { shore: path }, level);
+    };
+    if (!nether) contour(0, shore);
+    if (!nether && !end) for (const level of (smooth ? [-7.5, -4.5, -2.5] : [-6.5])) contour(level, depths);
+    const levels = end ? [9.5] : nether ? [7.5, 10.5, 13.5, 16.5, 19.5, 21.5, 23.5, 25.5, 27.5]
+      : smooth ? [3.5, 7.5, 11.5, 15.5, 19.5] : [5.5, 11.5, 17.5];
+    for (const level of levels) contour(level, lines);
+    return shapes.set(key, { n, field, kinds, dye, shore, lines, depths });
   }
   return {
     /** Sees to it that the data for this patch is on its way. */
@@ -322,10 +325,10 @@ export function createMaker() {
     /** One patch as a picture of `size` pixels to a side, for a screen with `ratio` pixels to one of the page. */
     async make(job) {
       const { square, a, b, size } = job;
-      const { grid, rock, there } = sources(job);
+      const { grid, there } = sources(job);
       await there;
       const [out, ink] = sheet(size, size);
-      print(ink, job, shape(grid, rock, square, a, b));
+      print(ink, job, shape(grid, square, a, b));
       return out.transferToImageBitmap?.() ?? out;
     },
   };

@@ -114,6 +114,18 @@ test('the coast runs between sea and land, and not along the end of the world', 
   assert.deepEqual(survey([[X, X], [X, X]]), { dry: 0, shore: 0, lines: [] });
 });
 
+test('contours cross signed terrain without painting an area or bridging missing samples', () => {
+  const segments = [];
+  const shore = { moveTo: (...p) => segments.push([p]), lineTo: (...p) => segments.at(-1).push(p) };
+  // A value of 9 is a valid height here. It only means OUTSIDE in a sea coverage grid.
+  const field = Float32Array.from([-3, 9, NaN, -3, 9, NaN, -3, 9, NaN]);
+  for (const [level, x] of [[-1.5, 0.125], [0, 0.25], [6, 0.75]]) {
+    segments.length = 0;
+    trace(field, 2, 0, 0, { shore }, level);
+    assert.deepEqual(segments, [[[x, 0], [x, 1]], [[x, 1], [x, 2]]]);
+  }
+});
+
 test('patches fit together', () => {
   const side = 41;
   const rows = Array.from({ length: side }, (_, j) => Array.from({ length: side }, (__, i) => (Math.sin(i / 5) + Math.cos(j / 4) > 0 ? 8 : 0)));
