@@ -134,7 +134,7 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
   /* ---- The visitor's own data ---- */
   const avatarUrl = (path) => (path && blogs.length ? `${blogs[0].origin}${path}?width=400` : null);
   const present = (account) => ({
-    enabled, blogs: blogs.map((b) => b.host), signedIn: Boolean(account),
+    enabled, blogs: blogs.map((b) => b.host), signedIn: Boolean(account), ...(enabled && { auto: store.getAutoApprove() }),
     ...(account && {
       user: { username: account.username, displayName: account.display_name, avatar: avatarUrl(account.avatar) },
       claim: claims.own(account.username),
@@ -201,9 +201,14 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
     forConsole() {
       const { pending, approved } = claims.forConsole();
       const withPicture = (c) => ({ ...c, avatar: avatarUrl(c.avatar) });
-      return { enabled, pending: pending.map(withPicture), approved: approved.map(withPicture) };
+      return { enabled, auto: store.getAutoApprove(), pending: pending.map(withPicture), approved: approved.map(withPicture) };
     },
     consoleRoutes: {
+      'PATCH claims': async (req) => {
+        const { auto } = await readJson(req);
+        if (typeof auto !== 'boolean') throw new HttpError(422, '未知的操作');
+        store.setAutoApprove(auto);
+      },
       'PATCH claims/:id': async (req, url, id) => {
         const { action, memberId, factionId, reason } = await readJson(req);
         if (action === 'reject') claims.reject(id, reason);

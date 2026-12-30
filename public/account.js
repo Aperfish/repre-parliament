@@ -22,7 +22,7 @@ async function request(method, action = '', body) {
   } catch { throw new Error('连不上服务器，请检查网络后重试。'); }
   const data = await res.json().catch(() => ({ error: `服务器返回了意外的内容（${res.status}）` }));
   if (res.ok) { account = data; drawButton(); return; }
-  if (res.status === 401) { account = { enabled: true, blogs: account.blogs, signedIn: false }; drawButton(); draw(data.error); }
+  if (res.status === 401) { account = { enabled: true, blogs: account.blogs, auto: account.auto, signedIn: false }; drawButton(); draw(data.error); }
   throw new Error(data.error);
 }
 
@@ -80,7 +80,7 @@ function signedOut() {
   const [main, ...others] = account.blogs;
   const via = (host) => `/auth/login?via=${encodeURIComponent(host)}`;
   return [
-    el('p', { text: '用博客账号登录，填上自己的游戏 ID。管理员核对是你本人后，你就能写自己席位上的简介。' }),
+    el('p', { text: account.auto ? '用博客账号登录，认领自己的游戏 ID，就能写自己席位上的简介。' : '用博客账号登录，填上自己的游戏 ID。管理员核对是你本人后，你就能写自己席位上的简介。' }),
     el('a.btn.primary', { href: '/auth/login', target: '_top', text: '用博客账号登录' }),
     el('p.account-links', {},
       el('a', { href: '/auth/login?to=signup', target: '_top', text: '注册博客账号' }),
@@ -110,8 +110,11 @@ function claimForm(last) {
   form.addEventListener('input', look);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (await run(form, () => request('POST', 'claim', { name: input.value.trim() }))) draw();
-    else look();
+    if (!(await run(form, () => request('POST', 'claim', { name: input.value.trim() })))) { look(); return; }
+    draw();
+    if (account.claim?.status !== 'approved') return;
+    stale = true;
+    dialog.querySelector('.saved').textContent = '认领已生效，现在可以写简介了。';
   });
   look();
   const why = last && [
@@ -119,7 +122,7 @@ function claimForm(last) {
     last.reason && `理由：${last.reason}`,
   ].filter(Boolean).join('');
   return [
-    why ? el('p.account-notice', { text: why }) : el('p', { text: '填上你在服务器里用的 ID，由管理员核对后生效。每个账号认领一个。' }),
+    why ? el('p.account-notice', { text: why }) : el('p', { text: account.auto ? '填上你在服务器里用的 ID，在席的一般马上生效。请只认领自己的，每个账号认领一个。' : '填上你在服务器里用的 ID，由管理员核对后生效。每个账号认领一个。' }),
     form,
   ];
 }

@@ -26,7 +26,7 @@ export function openClaims(store) {
       id TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
       name TEXT NOT NULL, uuid TEXT, member_id TEXT, -- the claim follows uuid; member_id counts only while one side has none
       status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'revoked', 'withdrawn')),
-      verified_by TEXT, -- how an approved claim was proven: 'admin' so far
+      verified_by TEXT, -- who let it through: 'admin' or 'auto'; stays when the claim ends
       reason TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, decided_at INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS claims_one_per_account ON claims(username) WHERE status IN ('pending', 'approved');
@@ -84,6 +84,21 @@ export function openClaims(store) {
     return { name, member };
   };
 
+  const accept = (claim, member, by) => {
+    sql("UPDATE claims SET status = 'approved', verified_by = ?, name = ?, uuid = ?, member_id = ?, decided_at = ? WHERE id = ?")
+      .run(by, member.name, member.uuid, member.id, Date.now(), claim.id);
+    for (const other of withStatus('pending')) if (seatOf(other)?.id === member.id) close(other, 'rejected', '这个 ID 已由另一个账号认领。');
+  };
+  /**
+   * Whether this claim has to wait for an editor. Nothing proves that a player is who they say, so only the plain case
+   * goes through by itself: a member nobody else asks for, and an account that was never turned down and had no other
+   * member before. That keeps one account from going through the seats and writing on each.
+   */
+  const needsEditor = (claim, member) => !store.getAutoApprove() || !member
+    || withStatus('pending').some((c) => c.id !== claim.id && seatOf(c)?.id === member.id)
+    || sql("SELECT * FROM claims WHERE username = ? AND status NOT IN ('pending', 'approved')").all(claim.username)
+      .some((c) => ['rejected', 'revoked'].includes(c.status) || (c.verified_by && !byIdentity([member], c)));
+
   return {
     /* ---- Accounts and sessions ---- */
     signIn: ({ username, displayName, avatar, registeredAt }) => transaction(() => {
@@ -117,11 +132,14 @@ export function openClaims(store) {
     },
     sentToday: (username) => sql('SELECT COUNT(*) AS n FROM claims WHERE username = ? AND created_at > ?').get(username, Date.now() - DAY_MS).n,
     check,
+    /** Sends a claim. It takes effect at once if no editor is needed. */
     submit: (username, value, player) => transaction(() => {
       const { name, member } = check(username, value, player);
       sql("DELETE FROM claims WHERE status NOT IN ('pending', 'approved') AND decided_at < ?").run(Date.now() - KEEP_CLOSED_MS);
       sql("INSERT INTO claims (id, username, name, uuid, member_id, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)")
         .run(randomUUID(), username, member?.name ?? player?.name ?? name, member ? member.uuid : player?.uuid ?? null, member?.id ?? null, Date.now());
+      const claim = openClaim(username);
+      if (!needsEditor(claim, member)) change(() => accept(claim, member, 'auto'));
     }),
     withdraw(username) {
       const claim = openClaim(username) ?? fail('没有可以取消的申请或认领');
@@ -165,9 +183,7 @@ export function openClaims(store) {
       }
       const holder = holderOf(member);
       if (holder) fail(`“${member.name}”已由 ${holder.username} 认领，请先解除那一条`);
-      sql("UPDATE claims SET status = 'approved', verified_by = 'admin', name = ?, uuid = ?, member_id = ?, decided_at = ? WHERE id = ?")
-        .run(member.name, member.uuid, member.id, Date.now(), id);
-      for (const other of withStatus('pending')) if (seatOf(other)?.id === member.id) close(other, 'rejected', '这个 ID 已由另一个账号认领。');
+      accept(claim, member, 'admin');
     }),
     reject: (id, reason) => transaction(() => close(requireClaim(id, 'pending'), 'rejected', text(reason, '理由', 200))),
     revoke: (id, reason) => change(() => close(requireClaim(id, 'approved'), 'revoked', text(reason, '理由', 200))),

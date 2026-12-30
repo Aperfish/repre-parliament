@@ -1,4 +1,4 @@
-// Claims on members: sent by visitors with a blog account, decided here.
+// Claims on members: sent by visitors with a blog account. The plain ones may take effect by themselves, the rest is decided here.
 import { accountFace } from '../account-face.js';
 import { el, face, readable } from '../common.js';
 
@@ -33,7 +33,7 @@ export function createClaims({ request, attempt, toast, openDialog, field, facti
   const row = (claim, state, rivals, ...buttons) => {
     const faction = state.factions.find((f) => f.id === claim.member?.factionId);
     const typed = claim.member && claim.member.name.toLowerCase() !== claim.name.toLowerCase() ? `，提交时叫 ${claim.name}` : '';
-    const where = faction ? faction.name : claim.verifiedBy ? '现在不在席' : '不在席，申请入席';
+    const where = (faction ? faction.name : claim.verifiedBy ? '现在不在席' : '不在席，申请入席') + (claim.verifiedBy === 'auto' ? '，自动批准' : '');
     return el('li', { vars: { 'tint-text': faction ? readable(faction.color) : 'var(--key)' } },
       el('div.claimant', {}, accountFace(claim, 34), el('p', {}, el('strong', { text: claim.displayName }), el('small', { text: `@${claim.username}` }))),
       el('div.claimed', {}, face(claim.member ?? {}, 34), el('p', {}, el('strong', { text: nameOf(claim) }), el('small', { text: where + typed }), rivals > 0 && el('small.rivals', { text: `还有 ${rivals} 人在申请，批准一个会拒绝其余` }))),
@@ -42,6 +42,16 @@ export function createClaims({ request, attempt, toast, openDialog, field, facti
   };
   const button = (kind, text, label, onclick) => el(`button.${kind}`, { type: 'button', text, 'aria-label': label, onclick });
 
+  async function setAuto({ currentTarget: tick }) {
+    const auto = tick.checked;
+    if (await attempt(() => request('PATCH', 'claims', { auto }))) toast(auto ? '已开启，之后的认领自动批准' : '已关闭，之后的认领等你审核');
+    else tick.checked = !auto;
+  }
+  const note = (auto, waiting) => {
+    if (waiting) return `${auto ? '这些没有自动批准：ID 不在席、有人争，或者账号换过人、被拒绝或解除过。' : ''}ID 是对方自己填的。批准前请在游戏里或群里确认是本人。`;
+    return auto ? '没有待审核的申请。认领在席成员会马上生效，发现冒认可以在下面解除。' : '没有待审核的申请。';
+  };
+
   // New claims show up when the editor comes back to this tab.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || document.getElementById('desk').hidden || document.querySelector('dialog[open]')) return;
@@ -49,22 +59,25 @@ export function createClaims({ request, attempt, toast, openDialog, field, facti
   });
 
   return {
-    render({ enabled, pending, approved }, state) {
+    render({ enabled, auto, pending, approved }, state) {
+      const byItself = approved.filter((c) => c.verifiedBy === 'auto').length;
+      const focused = document.activeElement?.id === 'auto-approve';
       box.hidden = !enabled && !pending.length && !approved.length;
       box.replaceChildren(...[
-        el('h2', {}, '认领申请', pending.length > 0 && el('span.waiting', { text: `${pending.length} 条待审核` })),
-        pending.length > 0
-          ? el('p.note', { text: 'ID 是对方自己填的。批准前请在游戏里或群里确认是本人。' })
-          : el('p.note', { text: '没有待审核的申请。' }),
+        el('div.claims-head', {},
+          el('h2', {}, '认领申请', pending.length > 0 && el('span.waiting', { text: `${pending.length} 条待审核` })),
+          el('label.auto', {}, el('input', { type: 'checkbox', id: 'auto-approve', checked: auto, onchange: setAuto }), '自动批准')),
+        el('p.note', { text: note(auto, pending.length > 0) }),
         pending.length > 0 && el('ul', {}, ...pending.map((c) => row(c, state, c.member ? pending.filter((o) => o !== c && o.member?.id === c.member.id).length : 0,
           c.member
             ? button('btn.primary', '批准', `批准 ${c.username} 认领 ${nameOf(c)}`, () => approve(c))
             : button('btn.primary', '安排入席', `批准 ${c.name} 入席`, () => seat(c)),
           button('btn.danger', '拒绝', `拒绝 ${c.username} 对 ${nameOf(c)} 的申请`, () => refuse(c, 'reject'))))),
         approved.length > 0 && el('details', { open: listOpen, ontoggle: (e) => { listOpen = e.currentTarget.open; } },
-          el('summary', { text: `已认领 ${approved.length} 人` }),
+          el('summary', { text: `已认领 ${approved.length} 人${byItself ? `，其中自动批准 ${byItself} 人` : ''}` }),
           el('ul', {}, ...approved.map((c) => row(c, state, 0, button('btn.danger', '解除', `解除 ${c.username} 对 ${nameOf(c)} 的认领`, () => refuse(c, 'revoke')))))),
       ].filter(Boolean));
+      if (focused) document.getElementById('auto-approve').focus();
     },
   };
 }

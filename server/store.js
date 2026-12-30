@@ -270,6 +270,9 @@ export function openStore(dir) {
     },
     getNameReport: () => JSON.parse(getMeta('nameReport') ?? 'null'),
     setNameReport: (report) => setMeta('nameReport', JSON.stringify(report)),
+    /** Whether claims on members may take effect without an editor; see claims.js. On unless it was switched off. */
+    getAutoApprove: () => getMeta('autoApprove') !== 'off',
+    setAutoApprove: (on) => setMeta('autoApprove', on ? 'on' : 'off'),
     /** Returns what restoreMember needs to undo the deletion. */
     removeMember: (id) => change(() => {
       const m = requireMember(id);

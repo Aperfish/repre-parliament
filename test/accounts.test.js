@@ -73,6 +73,8 @@ before(async () => {
   await new Promise((r) => { app.server.listen(port, '127.0.0.1', r); });
   await app.auth.setPassword(PASSWORD);
   editor = (await raw('POST', `${site}/api/console/login`, { body: { password: PASSWORD } })).headers.get('set-cookie').split(';')[0];
+  assert.equal((await queue()).auto, true, 'on from the start');
+  assert.equal((await desk('PATCH', 'claims', { auto: false })).body.claims.auto, false); // most tests are about an editor's decisions
 });
 after(async () => {
   Date.now = realNow;
@@ -100,7 +102,7 @@ test('signing in: the blog says who it is, and only name, display name and pictu
   const { body } = await mine(set[1].split(';')[0]);
   assert.deepEqual(body.user, { username: 'alice', displayName: '爱丽丝', avatar: `${blogUrl}/upload/a.png?width=400` });
   assert.equal(body.claim, null);
-  assert.deepEqual((await mine('')).body, { enabled: true, blogs: [new URL(blogUrl).host, new URL(cnUrl).host], signedIn: false });
+  assert.deepEqual((await mine('')).body, { enabled: true, blogs: [new URL(blogUrl).host, new URL(cnUrl).host], signedIn: false, auto: false });
 
   const page = await net(`${site}/`);
   assert.ok(page.headers.get('content-security-policy').includes(`img-src 'self' ${blogUrl} ${cnUrl} data:`));
@@ -395,6 +397,50 @@ test('a waiting claim survives its member being removed: it becomes an applicati
   assert.equal((await mine(gina)).body.claim.member, null);
   assert.equal((await approve('gina', { factionId: 'seminar' })).status, 200);
   assert.equal((await publicMember('Wualice')).claimed, true);
+});
+
+test('with automatic approval the plain claims take effect at once, and the others still wait for an editor', async () => {
+  const [ivan, judy, kate] = [await signIn('ivan'), await signIn('judy'), await signIn('kate')];
+  const status = async (who, name) => { const { status: code, body } = await claim(who, name); return body.claim?.status ?? code; };
+  const free = (await publicState()).factions.flatMap((f) => f.members).filter((m) => !m.claimed && m.uuid).slice(-4).map((m) => m.name);
+  assert.equal(await status(judy, free[1]), 'pending', 'sent while it was off');
+  const waiting = (await queue()).pending.length;
+  assert.equal((await raw('PATCH', `${site}/api/console/claims`, { body: { auto: true } })).status, 401);
+  assert.equal((await desk('PATCH', 'claims', { auto: 'yes' })).status, 422);
+  assert.equal((await desk('PATCH', 'claims', { auto: true })).body.claims.pending.length, waiting, 'what already waits is not touched');
+  assert.equal((await mine('')).body.auto, true);
+
+  assert.equal(await status(ivan, free[0]), 'approved');
+  assert.equal((await approvedOf('ivan')).verifiedBy, 'auto');
+  assert.equal((await publicMember(free[0])).claimed, true);
+  assert.equal((await mine(ivan, 'PUT', 'bio', { bio: '我来了' })).status, 200);
+  assert.equal(await status(kate, free[0]), 422, 'first come, first served');
+  assert.equal(await status(kate, free[1]), 'pending', 'judy asks for the same member');
+  await mine(kate, 'DELETE', 'claim');
+  assert.equal(await status(kate, 'nobody_here'), 'pending', 'a new seat needs a faction');
+  await mine(kate, 'DELETE', 'claim');
+  assert.equal(await status(kate, free[2]), 'approved', 'applications taken back do not count');
+
+  await mine(ivan, 'DELETE', 'claim');
+  assert.equal(await status(ivan, free[0]), 'approved', 'the same member again');
+  await mine(ivan, 'DELETE', 'claim');
+  assert.equal(await status(ivan, free[3]), 'pending', 'another member than before');
+  await desk('PATCH', `claims/${(await approvedOf('kate')).id}`, { action: 'revoke' });
+  assert.equal(await status(kate, free[2]), 'pending', 'after an editor ended it');
+  await desk('PATCH', `claims/${(await pendingOf('judy')).id}`, { action: 'reject' });
+  assert.equal(await status(judy, free[1]), 'pending', 'after an editor turned it down');
+  assert.equal((await approve('judy')).body.claims.approved.find((c) => c.username === 'judy').verifiedBy, 'admin');
+  for (const name of ['ivan', 'kate']) await desk('PATCH', `claims/${(await pendingOf(name)).id}`, { action: 'reject' });
+  await desk('PATCH', 'claims', { auto: false });
+});
+
+test('two at the same moment: with automatic approval only one of them gets the member', async () => {
+  await desk('PATCH', 'claims', { auto: true });
+  const [liam, mona] = [await signIn('liam'), await signIn('mona')];
+  const { name } = (await publicState()).factions.flatMap((f) => f.members).find((m) => !m.claimed);
+  assert.deepEqual((await Promise.all([claim(liam, name), claim(mona, name)])).map((r) => r.status).sort(), [200, 422]);
+  assert.equal((await queue()).approved.filter((c) => c.member?.name === name).length, 1);
+  await desk('PATCH', 'claims', { auto: false });
 });
 
 test('a blog name registered anew starts from nothing', async () => {
