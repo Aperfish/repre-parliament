@@ -164,7 +164,7 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     }
     for (const [key, node] of pins) if (!used.has(key)) { node.remove(); pins.delete(key); }
     const ratio = terrain.draw({ world, ...view }, [w, h], scaling);
-    survey(terrain.pen, ratio, [w, h], { world, ...view });
+    survey(terrain.pen, ratio, [w, h], { world, ...view }, scaling);
     const shown = new Set(machines);
     drawChart(terrain.pen, ratio, [w, h], view, {
       places: places.filter((p) => p.world === world), others: residents().filter((m) => !shown.has(m)).map((m) => m.place),

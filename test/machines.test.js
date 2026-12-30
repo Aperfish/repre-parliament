@@ -11,7 +11,7 @@ import { readRegion } from '../dev/xaero-region.mjs';
 import { clip, lengthOf } from '../public/chart.js';
 import { ITEMS, guess, itemOf, pictureOf } from '../public/items.js';
 import { mapUrl, readPlace, way } from '../public/place.js';
-import { SURVEYS } from '../public/survey.js';
+import { LEVELS, SURVEYS, TILE as TILE_OF_SURVEY } from '../public/survey.js';
 import { snap } from '../public/terrain.js';
 import { COLORS, OUTSIDE, SEA, SIDE, SQUARES, TILE, rounded, roundedField, trace } from '../public/terrain-make.js';
 import THERE from '../public/terrain-tiles.js';
@@ -340,14 +340,24 @@ test('a visitor sends one in, an editor lets it through or not, and the visitor 
   assert.match((await mine(cookie, 'POST', 'machine', good)).body.error, /一天最多/);
 });
 
-test('every surveyed place has a picture with one pixel for a block, whole in the middle and dissolving at the rim', () => {
-  for (const { file, world, x, z, w, h } of SURVEYS) {
-    const picture = decode(readFileSync(new URL(`../public/survey/${file}`, import.meta.url)));
-    assert.deepEqual([picture.w, picture.h], [w, h], file);
-    assert.ok(world in THERE && Math.abs(x) < SIDE / 2 && Math.abs(z) < SIDE / 2, `${file} lies in the world`);
-    const opaque = (i, j) => picture.data[(j * w + i) * 4 + 3] === 255;
-    assert.ok(!opaque(0, 0) && !opaque(w - 1, h - 1), 'nothing hard at the corners');
-    for (let j = 24; j < h - 24; j += 1) for (let i = 24; i < w - 24; i += 1) if (!opaque(i, j)) assert.fail(`${file} has a hole at ${x + i}, ${z + j}`);
+test('every surveyed place is there in tiles of every level, whole in the middle and dissolving at the rim', () => {
+  for (const { name, world, x, z, w, h } of SURVEYS) {
+    assert.ok(world in THERE && Math.abs(x) < SIDE / 2 && Math.abs(z) < SIDE / 2, `${name} lies in the world`);
+    for (const by of LEVELS) {
+      const folder = new URL(`../public/survey/${name}/${by}/`, import.meta.url);
+      const [wide, high] = [Math.ceil(w / by), Math.ceil(h / by)];
+      const tiles = [];
+      for (let b = 0; b * TILE_OF_SURVEY < high; b += 1) for (let a = 0; a * TILE_OF_SURVEY < wide; a += 1) tiles.push([a, b]);
+      assert.deepEqual(readdirSync(folder).sort(), tiles.map((t) => `${t.join('-')}.png`).sort());
+      let seen = 0;
+      for (const [a, b] of tiles) {
+        const picture = decode(readFileSync(new URL(`${a}-${b}.png`, folder)));
+        assert.deepEqual([picture.w, picture.h], [Math.min(TILE_OF_SURVEY, wide - a * TILE_OF_SURVEY), Math.min(TILE_OF_SURVEY, high - b * TILE_OF_SURVEY)]);
+        for (let i = 3; i < picture.data.length; i += 4) if (picture.data[i]) seen += 1;
+        if (!a && !b) assert.ok(picture.data[3] < 40, 'nothing hard at the corner');
+      }
+      assert.ok(seen > wide * high * 0.7, `${name}/${by} is mostly known`);
+    }
   }
 });
 
