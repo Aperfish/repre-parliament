@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN" data-ark-theme="ark" data-ark-depth="maximal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>%TITLE%</title>
+<meta name="description" content="%DESCRIPTION%">
+<meta property="og:title" content="%TITLE%">
+<meta property="og:description" content="%DESCRIPTION%">
+<meta name="theme-color" content="#080a0b">
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/douyin-00.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/house.css">
+<link rel="stylesheet" href="/account.css">
+<link rel="stylesheet" href="/machine-form.css">
+<link rel="stylesheet" href="/machines.css">
+<link rel="modulepreload" href="/common.js">
+<link rel="modulepreload" href="/items.js">
+<link rel="modulepreload" href="/place.js">
+<link rel="modulepreload" href="/atlas.js">
+<link rel="modulepreload" href="/machine-form.js">
+<link rel="modulepreload" href="/account-face.js">
+<script type="application/json" id="state">%STATE%</script>
+<script type="module" src="/machines.js"></script>
+<script type="module" src="/account.js"></script>
+</head>
+<body class="works">
+<header class="bar">
+  <a class="brand" id="home" href="/" title="返回众议院">
+    <img class="brand-mark" src="/img/millennium-mark-outline.svg" alt="" width="46" height="30">
+    <img class="brand-word" src="/img/millennium-word-cyan.svg" alt="千年科学学园，返回众议院" width="138" height="26">
+  </a>
+  <nav class="nav" id="nav" aria-label="页面">
+    <a href="/#chamber"><b>议会</b><small lang="en" aria-hidden="true">CHAMBER</small></a>
+    <a href="/#news"><b>动态</b><small lang="en" aria-hidden="true">NEWS</small></a>
+    <a href="/#town"><b>小镇</b><small lang="en" aria-hidden="true">TOWN</small></a>
+    <a href="/machines" aria-current="page"><b>机器</b><small lang="en" aria-hidden="true">MACHINES</small></a>
+  </nav>
+  <div class="tray"><div id="account" hidden></div></div>
+</header>
+
+<main>
+  <section class="finder" aria-labelledby="works-title">
+    <div class="finder-head">
+      <h1 id="works-title">机器点位</h1>
+      <button type="button" class="btn" id="add">登记一台机器</button>
+    </div>
+    <label class="seek"><span>想要什么？</span><input id="seek" type="search" placeholder="沙子、火药，或者机器名" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
+    <div class="goods" id="goods" role="group" aria-label="按产出挑选"></div>
+  </section>
+  <section class="atlas" id="atlas" aria-label="机器位置图"></section>
+  <section class="shelf" aria-label="机器列表">
+    <p class="found" id="tally" role="status"></p>
+    <ol class="machines" id="list"></ol>
+    <section class="mine" id="mine" aria-labelledby="mine-title" hidden></section>
+    <p class="footing" id="footing"></p>
+  </section>
+</main>
+<dialog class="form-dialog" id="dialog" aria-labelledby="form-title"></dialog>
+<div class="said" id="said" role="status" hidden></div>
+<noscript><p class="empty">这个页面需要启用 JavaScript 才能显示机器。</p></noscript>
+</body>
+</html>

@@ -1,0 +1,33 @@
+.works-desk .waiting { margin-left: 12px; font: 400 15px/1 var(--display); color: var(--key); }
+.works-desk ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.works-desk li { display: grid; grid-template-columns: 30px minmax(0, 1.1fr) minmax(0, 1fr) auto auto; align-items: center; gap: 4px 14px; min-height: 52px; padding: 5px 0; border-top: 1px solid var(--line-dim); }
+.works-desk .item { padding: 2px; background: #dfe5e6; }
+.works-desk [data-status='off'] .item { filter: grayscale(1); opacity: .6; }
+.works-desk strong { font-weight: 600; color: var(--white); overflow-wrap: anywhere; }
+.works-desk em { margin-left: 8px; font-style: normal; font-weight: 400; font-size: 13px; color: var(--key); }
+.works-desk small { display: block; margin-left: 0; font-size: 13px; overflow-wrap: anywhere; }
+.works-desk .twin { color: var(--key); }
+.about, .spot { min-width: 0; }
+.spot { font-size: 14px; overflow-wrap: anywhere; }
+.spot a { display: block; color: var(--line); }
+.asked { border: 1px solid var(--line); }
+.works-desk .asked li { grid-template-columns: 30px minmax(0, 1.1fr) minmax(0, 1fr) auto auto; padding: 8px 10px; background: var(--raised); }
+.asked li:first-child { border-top: 0; }
+.sender { display: grid; grid-template-columns: 26px auto; align-items: center; gap: 8px; color: var(--white); font-size: 14px; }
+.sender small { color: var(--text); }
+.works-desk details { margin-top: 10px; }
+.works-desk summary { width: max-content; padding: 6px 0; color: var(--line); cursor: pointer; }
+.works-desk summary:hover { color: var(--white); }
+.works-desk .phomes { margin: 0 0 12px; }
+.works-desk .phomes li { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) auto; min-height: 40px; }
+.works-desk .phomes span { font-size: 14px; }
+@media (max-width: 820px) {
+  .works-desk li, .works-desk .asked li { grid-template-columns: 30px minmax(0, 1fr) auto auto; }
+  .works-desk .spot { grid-column: 2 / -1; grid-row: 2; }
+  .works-desk .asked li { grid-template-columns: 30px minmax(0, 1fr); }
+  .asked .sender, .asked .verdict { grid-column: 1 / -1; }
+  .asked .verdict .btn { flex: 1; min-height: 44px; }
+  .works-desk .phomes li { grid-template-columns: minmax(0, 1fr) auto; }
+  .works-desk .phomes :is(span, small) { grid-column: 1; }
+  .works-desk .phomes button { grid-column: 2; grid-row: 1; }
+}

@@ -46,7 +46,7 @@ export function countUp(node, to, { delay = 0, duration = 760 } = {}) {
 /* ---- Navigation ---- */
 const nav = document.getElementById('nav');
 const mark = nav.querySelector('.nav-mark');
-const links = new Map([...nav.querySelectorAll('a')].map((a) => [document.querySelector(a.hash), a]));
+const links = new Map([...nav.querySelectorAll('a[href^="#"]')].map((a) => [document.querySelector(a.hash), a]));
 let places = new Map();
 let here = [...links.keys()][0];
 function place() {

@@ -3,6 +3,7 @@ import { accountFace } from './account-face.js';
 import { el, face, readable } from './common.js';
 
 const slot = document.getElementById('account');
+const HERE = location.pathname.startsWith('/machines') ? 'from=machines' : ''; // the page to come back to
 const dialog = el('dialog.account-dialog', { 'aria-labelledby': 'account-title' });
 const PROBLEMS = {
   expired: '登录没有完成：等得太久，或者这个链接已经用过。请再登录一次。',
@@ -38,6 +39,7 @@ async function loadHouse() {
 /* ---- The button in the header ---- */
 function drawButton() {
   const { user, claim } = account;
+  dispatchEvent(new CustomEvent('account', { detail: account })); // for the page around it
   slot.hidden = false;
   slot.replaceChildren(el('button.btn.account-button', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => open() },
     user && accountFace(user, 22),
@@ -78,13 +80,13 @@ function giveUp(label, sure, work) {
 
 function signedOut() {
   const [main, ...others] = account.blogs;
-  const via = (host) => `/auth/login?via=${encodeURIComponent(host)}`;
+  const login = (...query) => `/auth/login?${[...query, HERE].filter(Boolean).join('&')}`;
   return [
     el('p', { text: account.auto ? '用博客账号登录，认领自己的游戏 ID，就能写自己席位上的简介。' : '用博客账号登录，填上自己的游戏 ID。管理员核对是你本人后，你就能写自己席位上的简介。' }),
-    el('a.btn.primary', { href: '/auth/login', target: '_top', text: '用博客账号登录' }),
+    el('a.btn.primary', { href: login(), target: '_top', text: '用博客账号登录' }),
     el('p.account-links', {},
-      el('a', { href: '/auth/login?to=signup', target: '_top', text: '注册博客账号' }),
-      ...others.map((host) => el('a', { href: via(host), target: '_top', text: `从 ${host} 登录` }))),
+      el('a', { href: login('to=signup'), target: '_top', text: '注册博客账号' }),
+      ...others.map((host) => el('a', { href: login(`via=${encodeURIComponent(host)}`), target: '_top', text: `从 ${host} 登录` }))),
     el('p.note', { text: `登录在 ${main} 上进行，密码不经过这里。这里只记下用户名、显示名和头像。席位上只显示“已认领”，不显示是谁。` }),
   ];
 }
@@ -164,7 +166,7 @@ function approved(claim) {
   return [seat(claim), form, el('p.note', { text: '职务和派系由管理员设置。' })];
 }
 
-function draw(problem) {
+function draw(problem, notice) {
   const { signedIn, user, claim } = account;
   const body = !signedIn ? signedOut()
     : claim?.status === 'pending' ? pending(claim)
@@ -178,15 +180,17 @@ function draw(problem) {
         el('p', {}, el('strong', { text: user.displayName }), el('small', { text: `@${user.username}` })),
         button('退出登录', async (e) => { if (await run(e.currentTarget, () => request('POST', 'logout'))) draw(); })),
       el('p.error', { role: 'alert', hidden: !problem, text: problem }),
+      notice && el('p.account-notice', { text: notice }),
       ...body),
   );
 }
-function open(problem) {
-  draw(problem);
+function open(problem, notice) {
+  draw(problem, notice);
   if (!dialog.open) dialog.showModal();
   loadHouse();
 }
 dialog.addEventListener('close', () => { if (stale) location.reload(); });
+addEventListener('login', ({ detail }) => { if (account?.enabled) open(undefined, detail); });
 
 /* ---- Start ---- */
 document.body.append(dialog);

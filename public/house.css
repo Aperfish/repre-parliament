@@ -374,6 +374,7 @@ h1 i { display: block; font-style: normal; animation: rise .8s calc(var(--late) 
   .roster { border: solid var(--rule); border-width: 0 0 0 1px; }
   #roster-more { display: none; }
 }
+@media (max-width: 1000px) { .nav a { width: 92px; } }
 @media (max-width: 760px) {
   :root { --bar: 54px; --foot: calc(60px + env(safe-area-inset-bottom)); }
   .bar { grid-template-columns: 1fr auto; }

@@ -7,6 +7,7 @@
 // Halo's cookie is used for that one request and is never stored, logged or sent anywhere but to HALO_URL.
 import { createHash, randomBytes } from 'node:crypto';
 import { openClaims } from './claims.js';
+import { openRequests } from './machines.js';
 import { lookupPlayers } from './players.js';
 
 const BRIDGE = '/repre-connect';
@@ -42,6 +43,7 @@ signedIn.then(async (yes) => {
 export function createAccounts({ store, fetch, secureCookie, http, publicUrl, haloUrl, blogUrls = [] }) {
   const { HttpError, send, sendJson, readJson } = http;
   const claims = openClaims(store);
+  const requests = openRequests(store);
   const enabled = Boolean(publicUrl && haloUrl && blogUrls.length);
   const home = enabled && new URL(publicUrl).origin;
   const blogs = enabled ? blogUrls.map((u) => new URL(u)) : [];
@@ -52,6 +54,7 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
   const prefix = secureCookie ? '__Host-' : '';
   const LOGIN = `${prefix}repre_login`;
   const ACCOUNT = `${prefix}repre_account`;
+  const FROM = `${prefix}repre_from`; // set while somebody signs in from the page of the machines, to go back there
   const cookie = (name, value, maxAge, sameSite) => `${name}=${value}; Path=/; HttpOnly; SameSite=${sameSite}; Max-Age=${maxAge}${secureCookie ? '; Secure' : ''}`;
   const redirect = (res, to, cookies = []) => send(res, 302, '', {
     Location: to, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...(cookies.length > 0 && { 'Set-Cookie': cookies }),
@@ -65,7 +68,8 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
     const kept = readCookie(req, LOGIN); // a second tab must not cut off the first
     const nonce = isSecret(kept) ? kept : secret();
     const signup = url.searchParams.get('to') === 'signup' ? '&signup=1' : '';
-    return redirect(res, `${blog.origin}${BRIDGE}?state=${digest(nonce)}${signup}`, [cookie(LOGIN, nonce, LOGIN_S, 'Lax')]);
+    const from = url.searchParams.get('from') === 'machines';
+    return redirect(res, `${blog.origin}${BRIDGE}?state=${digest(nonce)}${signup}`, [cookie(LOGIN, nonce, LOGIN_S, 'Lax'), ...(from || readCookie(req, FROM) ? [cookie(FROM, from ? 'machines' : '', from ? LOGIN_S : 0, 'Lax')] : [])]);
   };
 
   /** Only pictures the blog itself stores are shown; anything else falls back to an initial. */
@@ -128,7 +132,8 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
     if (!isSecret(nonce) || digest(nonce) !== state || entry?.state !== state || entry.expires < Date.now()) return giveUp(res, 'expired');
     claims.signOut(readCookie(req, ACCOUNT));
     const { token, maxAge } = claims.signIn(entry.user);
-    return redirect(res, `${home}/#account`, [cookie(LOGIN, '', 0, 'Lax'), cookie(ACCOUNT, token, maxAge, 'Strict')]);
+    const from = readCookie(req, FROM) === 'machines';
+    return redirect(res, `${home}/${from ? 'machines' : ''}#account`, [cookie(LOGIN, '', 0, 'Lax'), cookie(ACCOUNT, token, maxAge, 'Strict'), ...(from ? [cookie(FROM, '', 0, 'Lax')] : [])]);
   };
 
   /* ---- The visitor's own data ---- */
@@ -137,7 +142,7 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
     enabled, blogs: blogs.map((b) => b.host), signedIn: Boolean(account), ...(enabled && { auto: store.getAutoApprove() }),
     ...(account && {
       user: { username: account.username, displayName: account.display_name, avatar: avatarUrl(account.avatar) },
-      claim: claims.own(account.username),
+      claim: claims.own(account.username), machines: requests.own(account.username),
     }),
   });
   const limitClaims = (username) => {
@@ -153,6 +158,8 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
       claims.submit(username, name, player);
     },
     'DELETE claim': (req, { username }) => { claims.withdraw(username); },
+    'POST machine': async (req, { username }) => { requests.submit(username, await readJson(req, 16 * 1024)); },
+    'DELETE machine': async (req, { username }) => { requests.withdraw(username, (await readJson(req, 4096)).id); },
     'PUT bio': async (req, { username }) => {
       const { bio } = await readJson(req, 16 * 1024);
       const now = Date.now();
@@ -203,7 +210,14 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
       const withPicture = (c) => ({ ...c, avatar: avatarUrl(c.avatar) });
       return { enabled, auto: store.getAutoApprove(), pending: pending.map(withPicture), approved: approved.map(withPicture) };
     },
+    machineRequests: () => requests.forConsole().map((r) => ({ ...r, avatar: avatarUrl(r.avatar) })),
     consoleRoutes: {
+      'PATCH requests/:id': async (req, url, id) => {
+        const { action, machine, reason } = await readJson(req);
+        if (action === 'approve') requests.approve(id, machine ?? {});
+        else if (action === 'reject') requests.reject(id, reason);
+        else throw new HttpError(422, '未知的操作');
+      },
       'PATCH claims': async (req) => {
         const { auto } = await readJson(req);
         if (typeof auto !== 'boolean') throw new HttpError(422, '未知的操作');

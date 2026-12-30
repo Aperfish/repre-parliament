@@ -2,6 +2,7 @@ import { drawChamber } from '../chamber.js';
 import { el, emblem, face, readable } from '../common.js';
 import { toSvg } from '../hemicycle.js';
 import { createClaims } from './claims.js';
+import { setupMachines } from './machines.js';
 import { setupNames } from './names.js';
 import { setupNotices } from './notices.js';
 import { PALETTE } from './palette.js';
@@ -25,7 +26,7 @@ async function request(method, path, body) {
   const data = await res.json().catch(() => ({ error: `服务器返回了意外的内容（${res.status}）` }));
   if (res.status === 401 && path !== 'login') showGate(true);
   if (!res.ok) throw new Error(data.error);
-  if (data.state) { state = data.state; render(); claims.render(data.claims, state); }
+  if (data.state) { state = data.state; render(); claims.render(data.claims, state); machines.render(data.requests); }
   return data;
 }
 
@@ -341,5 +342,6 @@ $('open-password').addEventListener('click', () => openDialog('修改密码', [
 
 const claims = createClaims({ request, attempt, toast, openDialog, field, factionOptions });
 const notices = setupNotices({ request, attempt, toast, openDialog, field, getState: () => state });
+const machines = setupMachines({ request, attempt, toast, openDialog, field, getState: () => state });
 
 start();

@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { after, before } from 'node:test';
+import { createFakeBlog } from '../dev/fake-blog.js';
+import { ITEMS, guess } from '../public/items.js';
+import { mapUrl, readPlace, way } from '../public/place.js';
+import { createApp } from '../server/app.js';
+import { parsePlaces } from '../server/feed.js';
+
+const net = globalThis.fetch;
+const listen = async (server, port = 0) => { await new Promise((r) => { server.listen(port, '127.0.0.1', r); }); return server.address().port; };
+const stop = async (server) => { server.closeAllConnections(); await new Promise((r) => { server.close(r); }); };
+const MARKERS = JSON.stringify([
+  { id: 'yuiroad-buildings', markers: [{ type: 'shape', label: '本部', polygon: [[0.4, 1], [9, 1], [9, 9]] }, { type: 'shape', label: '坏的', polygon: [[0, 1]] }] },
+  { id: 'yuiroad-landmarks', markers: [{ type: 'poi', label: '本部</script>', x: 5.2, z: 5 }, { type: 'poi', label: '', x: 1, z: 1 }, { type: 'poi', label: '没坐标' }] },
+  { id: 'yuiroad-roads', markers: [{ type: 'line', label: '路', points: [[0, 70, 1], [5, 70, 6]] }] },
+]);
+let app; let blog; let dir; let site; let blogUrl; let editor;
+const raw = (method, url, { body, cookie, origin } = {}) => net(url, { method, redirect: 'manual', headers: { ...(cookie && { Cookie: cookie }), ...(origin && { Origin: origin }), ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
+const jsonOf = async (res) => ({ status: res.status, body: await res.json() });
+const desk = (method, path, body) => raw(method, `${site}/api/console/${path}`, { cookie: editor, body }).then(jsonOf);
+const mine = (cookie, method = 'GET', action = '', body = undefined, origin = site) => raw(method, `${site}/api/account${action && `/${action}`}`, { cookie, body, origin }).then(jsonOf);
+const open = async () => (await net(`${site}/api/machines`)).json();
+const SAND = { world: 'world', x: -20249, y: -14, z: 3911 };
+/** Signs in the way a browser does, starting at `from`. */
+const signIn = async (name, from = '') => {
+  if (!blog.users.has(name)) blog.addUser(name);
+  const start = await raw('GET', `${site}/auth/login${from}`);
+  const jar = start.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  const bridge = await raw('GET', start.headers.get('location'), { cookie: `SESSION=${blog.signIn(name)}` });
+  const done = await raw('GET', bridge.headers.get('location'), { cookie: jar });
+  return { to: done.headers.get('location'), cookies: done.headers.getSetCookie(), cookie: done.headers.getSetCookie().find((c) => c.startsWith('repre_account=')).split(';')[0] };
+};
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'repre-machines-'));
+  blog = createFakeBlog({});
+  blogUrl = `http://localhost:${await listen(blog.server)}`;
+  const probe = createServer();
+  const port = await listen(probe);
+  await stop(probe);
+  site = blog.site = `http://127.0.0.1:${port}`;
+  const fetch = async (url, options) => { if (String(url).startsWith(blogUrl)) return net(url, options); if (String(url).includes('/marker-sets')) return new Response(String(url).includes('/world/') ? MARKERS : '[]'); throw new Error('offline'); };
+  app = createApp({ dataDir: dir, secureCookie: false, fetch, accounts: { publicUrl: site, haloUrl: blogUrl, blogUrls: [blogUrl] } });
+  await listen(app.server, port);
+  await app.auth.setPassword('local-test-password');
+  editor = (await raw('POST', `${site}/api/console/login`, { body: { password: 'local-test-password' } })).headers.get('set-cookie').split(';')[0];
+});
+after(async () => { await Promise.all([stop(app.server), stop(blog.server)]); app.store.close(); rmSync(dir, { recursive: true, force: true }); });
+
+test('coordinates are read from whatever people paste', () => {
+  for (const [typed, place] of [
+    ['/execute in minecraft:the_nether run tp @s -2940.50 258.00 591.30 90.00 -12.50', { world: 'world_nether', x: -2941, y: 258, z: 591 }],
+    ['/execute in minecraft:overworld run tp @s 1.00 64.00 2.00 0.00 0.00', { world: 'world', x: 1, y: 64, z: 2 }],
+    [mapUrl(SAND), SAND], ['世界：world_the_end | 位置：4312, 98, -1572', { world: 'world_the_end', x: 4312, y: 98, z: -1572 }],
+    ['X: -20249 Y: -14 Z: 3911', { x: -20249, y: -14, z: 3911 }], [' -20249，-14，3911 ', { x: -20249, y: -14, z: 3911 }],
+    ['12 64', null], ['1 2 3 4', null], ['', null], ['刷沙机', null],
+  ]) assert.deepEqual(readPlace(typed), place, typed);
+});
+
+test('the way from a teleport is told by compass, distance and height', () => {
+  const from = { world: 'world', x: 0, y: 64, z: 0 };
+  const to = (x, y, z, world = 'world') => way(from, { world, x, y, z })?.text;
+  assert.deepEqual([to(0, 64, -30), to(30, 64, 0), to(0, 64, 30), to(-30, 64, 0), to(30, 76, -30)], ['往北走 30 格', '往东走 30 格', '往南走 30 格', '往西走 30 格', '往东北走 42 格，再往上 12 格']);
+  assert.deepEqual([to(2, 65, 1), to(1, 40, 1), to(9, 9, 9, 'world_nether')], ['', '往下 24 格', undefined]);
+});
+
+test('every item has a drawing of its own name, and is found by other words too', () => {
+  assert.equal(new Set(ITEMS.map((i) => i.name)).size, ITEMS.length);
+  for (const { name, color } of ITEMS) { assert.match(color, /^#[\da-f]{6}$/i, name); assert.ok([...name].length <= 16); }
+  assert.deepEqual([guess('铁')[0].name, guess('潜影盒')[0].name, guess(' ').length], ['铁锭', '潜影壳', 0]);
+  assert.ok(guess('烟花').some((i) => i.name === '火药'));
+});
+
+test('of the map only outlines, roads and named landmarks are taken', () => {
+  assert.deepEqual(parsePlaces('world', MARKERS), [
+    { kind: 'area', world: 'world', name: '本部', points: [[0, 1], [9, 1], [9, 9]] }, { kind: 'landmark', world: 'world', name: '本部</script>', points: [[5, 5]] }, { kind: 'road', world: 'world', name: '路', points: [[0, 1], [5, 6]] },
+  ]);
+  assert.throws(() => parsePlaces('world', '{"error":1}'));
+});
+
+test('an editor registers teleports and machines; every machine can be found', async () => {
+  assert.equal((await raw('POST', `${site}/api/console/machines`, { body: { name: 'x' } })).status, 401);
+  assert.equal((await desk('POST', 'phomes', { name: 'sand' })).status, 422, 'a teleport has coordinates');
+  const { id: phomeId } = (await desk('POST', 'phomes', { name: ' /phome sand_刷沙机 ', place: SAND })).body;
+  assert.equal((await open()).phomes[0].name, 'sand_刷沙机', 'the command itself is not part of the name');
+  assert.equal((await desk('POST', 'phomes', { name: 'SAND_刷沙机', place: SAND })).status, 422);
+  for (const bad of [{ name: '刷沙机' }, { name: ' ', phomeId }, { name: 'x', phomeId: 'nope' }, { name: 'x', place: { world: 'mars', x: 1, y: 2, z: 3 } }, { name: 'x', place: { world: 'world', x: 1, y: 2 } }, { name: 'x', phomeId, status: 'odd' }, { name: 'x', phomeId, items: Array.from({ length: 13 }, (_, i) => `i${i}`) }]) assert.equal((await desk('POST', 'machines', bad)).status, 422, JSON.stringify(bad));
+  const { id } = (await desk('POST', 'machines', { name: '刷沙机', phomeId, items: ['沙子', '沙子', ' ', '红沙'] })).body;
+  assert.deepEqual((await open()).machines, [{ id, name: '刷沙机', items: ['沙子', '红沙'], phomeId, place: null, status: 'on', guide: '', builder: '' }]);
+  await desk('PATCH', `machines/${id}`, { status: 'repair', place: { ...SAND, x: -20200 } });
+  assert.deepEqual([(await open()).machines[0].status, (await open()).machines[0].place.x, (await open()).machines[0].items.length], ['repair', -20200, 2]);
+  assert.equal((await desk('PATCH', `machines/${id}`, { phomeId: null, place: null })).status, 422);
+  assert.match((await desk('DELETE', `phomes/${phomeId}`)).body.error, /刷沙机/, 'a teleport in use stays');
+  const { removed } = (await desk('DELETE', `machines/${id}`)).body;
+  assert.equal((await open()).machines.length, 0);
+  assert.equal((await desk('POST', 'machines', removed)).body.id, id, 'undone, a link to it still works');
+});
+
+test('they are in exports and daily copies, and a file from before leaves them alone', async () => {
+  const { state } = (await desk('GET', 'state')).body;
+  assert.deepEqual([state.machines.length, state.phomes.length], [1, 1]);
+  assert.deepEqual((await desk('PUT', 'import', state)).body.state, state);
+  const { machines, phomes, ...older } = state;
+  assert.deepEqual((await desk('PUT', 'import', older)).body.state, state);
+  assert.ok(readdirSync(join(dir, 'backups')).every((f) => Array.isArray(JSON.parse(readFileSync(join(dir, 'backups', f), 'utf8')).machines)));
+  assert.doesNotMatch(await (await net(site)).text(), /"phomes"/, 'the front page does not carry them');
+});
+
+test('the page has everything embedded, may show the map, and does without it', async () => {
+  const page = await net(`${site}/machines`);
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(html, /<title>机器点位 - /);
+  assert.ok(html.includes('sand_刷沙机'));
+  assert.match(page.headers.get('content-security-policy'), /frame-src https:\/\/map\.zenoxs\.cn$/);
+  assert.doesNotMatch((await net(site)).headers.get('content-security-policy'), /frame-src/);
+  assert.doesNotMatch(html.match(/id="state">(.*?)<\/script>/s)[1], /</, 'names from the map cannot end the script');
+  await new Promise((r) => { setTimeout(r, 30); });
+  const state = JSON.parse((await (await net(`${site}/machines`)).text()).match(/id="state">(.*?)<\/script>/s)[1]);
+  assert.equal(state.places.length, 3);
+  assert.ok(!('places' in await (await net(`${site}/api/feed`)).json()));
+});
+
+test('a visitor sends one in, an editor lets it through or not, and the visitor is told', async () => {
+  const away = await signIn('alice', '?from=machines');
+  assert.equal(away.to, `${site}/machines#account`, 'back to where the sign-in began');
+  assert.ok(away.cookies.some((c) => /^repre_from=; .*Max-Age=0/.test(c)));
+  assert.equal((await signIn('alice', '?from=https://evil.example')).to, `${site}/#account`);
+  const { cookie } = away;
+  const { phomeId } = (await open()).machines[0];
+  const good = { name: '刷铁机', phomeId, items: ['铁锭'], place: { ...SAND, z: 4000 }, guide: '拉杆', status: 'off' };
+  assert.equal((await mine(undefined, 'POST', 'machine', good)).status, 401);
+  assert.equal((await mine(cookie, 'POST', 'machine', good, 'https://evil.example')).status, 403);
+  assert.equal((await mine(cookie, 'POST', 'machine', { name: '哪都没有' })).status, 422);
+  const sent = await mine(cookie, 'POST', 'machine', good);
+  assert.deepEqual([sent.status, sent.body.machines.map((r) => [r.name, r.status])], [200, [['刷铁机', 'pending']]]);
+  assert.equal((await open()).machines.length, 1, 'not public yet');
+  assert.doesNotMatch(await (await net(`${site}/machines`)).text(), /刷铁机/);
+
+  const [asked] = (await desk('GET', 'state')).body.requests;
+  assert.deepEqual([asked.username, asked.machine.name, asked.machine.status], ['alice', '刷铁机', 'on']);
+  const bob = (await signIn('bob')).cookie;
+  assert.equal((await mine(bob, 'DELETE', 'machine', { id: asked.id })).status, 422, "not somebody else's to take back");
+  assert.deepEqual((await mine(bob)).body.machines, []);
+  assert.equal((await desk('PATCH', `requests/${asked.id}`, { action: 'approve', machine: { name: '' } })).status, 422);
+  const ok = await desk('PATCH', `requests/${asked.id}`, { action: 'approve', machine: { ...asked.machine, name: '刷铁机一号' } });
+  assert.deepEqual([ok.status, ok.body.requests.length, ok.body.state.machines.at(-1).name], [200, 0, '刷铁机一号'], "the editor's version counts");
+  const told = (await mine(cookie)).body.machines[0];
+  assert.deepEqual([told.status, told.machineId], ['approved', (await open()).machines.at(-1).id]);
+  assert.equal((await desk('PATCH', `requests/${asked.id}`, { action: 'approve', machine: good })).status, 422, 'only once');
+  assert.doesNotMatch(JSON.stringify(await open()), /alice/);
+
+  await mine(cookie, 'POST', 'machine', { ...good, name: '重复的' });
+  const again = (await desk('GET', 'state')).body.requests[0];
+  assert.equal((await desk('PATCH', `requests/${again.id}`, { action: 'odd' })).status, 422);
+  await desk('PATCH', `requests/${again.id}`, { action: 'reject', reason: '已经有了' });
+  assert.deepEqual([(await mine(cookie)).body.machines[0].status, (await mine(cookie)).body.machines[0].reason], ['rejected', '已经有了']);
+  const third = (await mine(cookie, 'POST', 'machine', { ...good, name: '算了' })).body.machines[0];
+  assert.equal((await mine(cookie, 'DELETE', 'machine', { id: third.id })).body.machines.length, 2);
+  for (let i = 0; i < 7; i += 1) assert.equal((await mine(cookie, 'POST', 'machine', { ...good, name: `n${i}` })).status, 200);
+  assert.match((await mine(cookie, 'POST', 'machine', good)).body.error, /一天最多/);
+});

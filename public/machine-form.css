@@ -1,0 +1,18 @@
+/* The fields of a machine. The console colours its inputs itself; the public page does so in machines.css. */
+.mform { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.mform label, .picker { display: grid; gap: 6px; }
+.mform .label { font-size: 15px; font-weight: 600; color: var(--white); }
+.mform .note { font-size: 13px; color: var(--text); }
+.mform .note a { color: var(--line); }
+.chosen, .offers { display: flex; flex-wrap: wrap; gap: 6px; }
+.chosen button, .offers button { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px 11px 4px 7px; border: 1px solid var(--line-dim); background: none; color: var(--text); font: 400 15px/1.2 var(--body); cursor: pointer; }
+.chosen button { border-color: var(--line); color: var(--white); }
+.chosen i { margin-left: 2px; font-style: normal; font-size: 18px; line-height: 1; color: var(--text); }
+.offers .own { padding-left: 11px; border-style: dashed; }
+:is(.chosen, .offers) button:hover { border-color: var(--line); color: var(--white); }
+:is(.chosen, .offers) .item { flex: none; padding: 1px; background: #dfe5e6; }
+.where { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 6px 8px; align-items: end; }
+.where > p { grid-column: 1 / -1; margin: 0; font-size: 14px; line-height: 1.5; }
+.where .told { min-height: 1.5em; color: var(--good); }
+.where .told.bad { color: var(--bad); }
+@media (max-width: 560px) { .chosen button, .offers button { min-height: 44px; } }

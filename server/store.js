@@ -4,40 +4,19 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { FILL_STRATEGIES } from '../public/hemicycle.js';
 import { openFormerNames, planRenames } from './former-names.js';
+import { InputError, fail, httpUrl, integer, knownId, playerName, text } from './input.js';
+import { openMachines } from './machines.js';
 
 const SEED = new URL('./seed.json', import.meta.url);
 const BACKUPS_KEPT = 60;
 
-export class InputError extends Error {}
-const fail = (message) => { throw new InputError(message); };
-
-const text = (value, label, max, { required = false } = {}) => {
-  const s = String(value ?? '').trim();
-  if (required && !s) fail(`${label}不能为空`);
-  if ([...s].length > max) fail(`${label}最多 ${max} 个字`);
-  return s;
-};
-const httpUrl = (value, label) => {
-  const s = text(value, label, 300);
-  if (s && !/^https?:\/\/[^\s]+$/i.test(s)) fail(`${label}需要以 http:// 或 https:// 开头`);
-  return s;
-};
-const playerName = (value) => {
-  const s = String(value ?? '').trim();
-  if (!/^[^\s/\\?#%&<>"'`]{1,32}$/.test(s)) fail(`“${s.slice(0, 40)}”不是有效的玩家 ID`);
-  return s;
-};
-export { playerName, text };
+export { InputError, playerName, text };
 const uuidOf = (value) => {
   const s = String(value ?? '').replace(/-/g, '').trim().toLowerCase();
   if (s && !/^[0-9a-f]{32}$/.test(s)) fail('UUID 应为 32 位十六进制');
   return s || null;
 };
 const colorOf = (value) => (/^#[0-9a-f]{6}$/i.test(value ?? '') ? value.toUpperCase() : fail('颜色格式应为 #RRGGBB'));
-const integer = (value, min, max, label) => {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= min && n <= max ? n : fail(`${label}应为 ${min} 到 ${max} 的整数`);
-};
 
 const DEFAULT_TOWN = '千年科技';
 const SETTINGS = {
@@ -114,11 +93,14 @@ export function openStore(dir) {
     };
   };
 
+  /** Everything an editor can change, for the console, its exports and the daily copies. */
+  const full = () => ({ ...state(), ...machines.listMachines() });
+
   /** Keep the state as it was before the first change of each day. */
   const backup = () => {
     const file = join(backups, `${new Date().toISOString().slice(0, 10)}.json`);
     if (existsSync(file)) return;
-    writeFileSync(file, JSON.stringify(state(), null, 1));
+    writeFileSync(file, JSON.stringify(full(), null, 1));
     readdirSync(backups).filter((f) => f.endsWith('.json')).sort().slice(0, -BACKUPS_KEPT).forEach((f) => rmSync(join(backups, f)));
   };
   const change = (work) => {
@@ -129,6 +111,8 @@ export function openStore(dir) {
       return result;
     });
   };
+
+  const machines = openMachines({ db, sql, change });
 
   const requireFaction = (id) => sql('SELECT * FROM factions WHERE id = ?').get(String(id ?? '')) ?? fail('派系不存在，请刷新页面');
   const requireMember = (id) => sql('SELECT * FROM members WHERE id = ?').get(String(id ?? '')) ?? fail('这名成员已不存在，请刷新页面');
@@ -158,7 +142,7 @@ export function openStore(dir) {
         const name = playerName(m.name);
         if (nameTaken(name)) fail(`玩家 ID “${name}”重复`);
         sql('INSERT INTO members VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-          /^[\w-]{1,40}$/.test(m.id ?? '') ? m.id : randomUUID(), id, name, uuidOf(m.uuid),
+          knownId(m.id) ?? randomUUID(), id, name, uuidOf(m.uuid),
           text(m.title, '职务', 40), text(m.bio, '简介', 600), mi,
         );
         // A file without former names (older exports) leaves the known ones alone.
@@ -166,6 +150,7 @@ export function openStore(dir) {
       });
     });
     setMeta('settings', JSON.stringify(settings));
+    machines.replaceMachines(data);
     // As with former names: a file from before there were notices leaves them alone.
     if (Array.isArray(data.notices)) {
       if (data.notices.length > 1000) fail('公告数量过多');
@@ -187,9 +172,11 @@ export function openStore(dir) {
   }
 
   return {
-    db, sql, transaction, change, // for claims.js, which keeps its own tables in the same file
+    db, sql, transaction, change, // for claims.js and machines.js, which keep their own tables in the same file
     close: () => db.close(),
     state,
+    full,
+    ...machines,
     updatedAt: () => getMeta('updatedAt'),
     hasUuid: (uuid) => Boolean(sql('SELECT 1 FROM members WHERE uuid = ?').get(uuid)),
 

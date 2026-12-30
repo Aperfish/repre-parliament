@@ -1,5 +1,5 @@
-// What the page shows from other sites. From the official one: its page about the town, its update log, and what the
-// members post in its community. From the blog: its privacy policy and terms, for the foot of the page. Each is fetched
+// What the pages show from other sites. From the official one: its page about the town, its update log, what the
+// members post in its community, and the outlines and landmarks on its map. From the blog: its privacy policy and terms, for the foot of the page. Each is fetched
 // by the server, kept in the database, and shown as it last was while the other side is slow or down.
 const OFFICIAL = 'https://zenoxs.cn';
 const MINUTE = 60_000;
@@ -10,6 +10,7 @@ const NEWS = ['updates', 'community']; // what they can ask for
 const WAIT = 8000;
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_PAGES = 40; // of the community, 30 posts each
+const WORLDS = ['world', 'world_nether', 'world_the_end'];
 const HEADERS = { 'User-Agent': 'repre-parliament', 'Accept-Language': 'zh-CN' };
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -98,6 +99,21 @@ export function parsePolicies(html) {
   }));
 }
 
+/** What players had put on the server's map: outlines of buildings and areas, roads, and landmarks with their names. */
+export function parsePlaces(world, body) {
+  const sets = JSON.parse(body);
+  if (!Array.isArray(sets)) throw new Error('no marker sets in the reply');
+  const point = ([x, z]) => (Number.isFinite(x) && Number.isFinite(z) ? [Math.round(x), Math.round(z)] : null);
+  const line = (points) => (Array.isArray(points) ? points : []).slice(0, 400).map((p) => point(p.length > 2 ? [p[0], p[2]] : p)).filter(Boolean);
+  return sets.flatMap((set) => (Array.isArray(set?.markers) ? set.markers : []).slice(0, 2000).flatMap((m) => {
+    const name = string(m?.label, 40);
+    if (m?.type === 'shape') { const points = line(m.polygon); return points.length > 2 ? [{ kind: 'area', world, name, points }] : []; }
+    if (m?.type === 'line') { const points = line(m.points); return points.length > 1 ? [{ kind: 'road', world, name, points }] : []; }
+    const at = m?.type === 'poi' && /landmark/.test(set.id) && name && point([m.x, m.z]);
+    return at ? [{ kind: 'landmark', world, name, points: [at] }] : [];
+  }));
+}
+
 // Members are known by UUID, so posts follow them through a new name; only those without one go by name.
 const keyOf = (member) => member.uuid ?? member.name.toLowerCase();
 const authorOf = (post, byKey) => byKey.get(post.uuid) ?? byKey.get(post.name?.toLowerCase());
@@ -150,6 +166,7 @@ export function createFeed({ store, fetch = globalThis.fetch, now = Date.now, wa
     town: { on: town, about: town, every: 30 * MINUTE, load: async () => parseTown(await get(`${OFFICIAL}/api/towns/recruitment`), town()) },
     updates: { every: 60 * MINUTE, load: async () => parseUpdates(await get(`${OFFICIAL}/updates`)) },
     community: { every: 15 * MINUTE, load: (known) => readCommunity({ get, members: members(), known, now: now(), pause }), show: (data) => showCommunity(data, members()) },
+    places: { apart: true, every: 6 * 60 * MINUTE, load: async () => (await Promise.all(WORLDS.map(async (world) => parsePlaces(world, await get(`https://map.zenoxs.cn/api/v1/worlds/${world}/marker-sets`))))).flat() },
     policies: { on: blog, about: blog, every: 12 * 60 * MINUTE, load: async () => parsePolicies(await get(blog())) },
   };
   const pending = new Map();
@@ -171,15 +188,18 @@ export function createFeed({ store, fetch = globalThis.fetch, now = Date.now, wa
     return pending.get(key);
   };
 
-  const shown = () => Object.fromEntries(Object.entries(sources).map(([key, { on, about, show = (data) => data }]) => {
+  const front = Object.keys(sources).filter((key) => !sources[key].apart); // what the front page asks for
+  const shown = (keys = front) => Object.fromEntries(keys.map((key) => {
+    const { on, about, show = (data) => data } = sources[key];
     const known = on && !on() ? null : store.getFeed(key);
     return [key, known?.data && known.about === about?.() ? show(known.data) : null];
   }));
 
   /** Everything known now. Old data is returned at once and renewed behind it; only what is missing is waited for. */
-  const read = async () => {
+  const read = async (keys = front, patience = wait) => {
     const missing = [];
-    for (const [key, { on, every, about }] of Object.entries(sources)) {
+    for (const key of keys) {
+      const { on, every, about } = sources[key];
       if (on && !on()) continue;
       const known = store.getFeed(key);
       const usable = known && known.about === about?.();
@@ -188,8 +208,8 @@ export function createFeed({ store, fetch = globalThis.fetch, now = Date.now, wa
       const job = renew(key);
       if (!usable) missing.push(job);
     }
-    if (missing.length) await within(missing, wait);
-    return shown();
+    if (missing.length && patience) await within(missing, patience);
+    return shown(keys);
   };
 
   /** The news read again because a visitor asked, unless that was just done. `stale` names what could not be renewed. */

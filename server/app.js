@@ -26,6 +26,7 @@ const LOGO_KINDS = [
 const csp = (frameAncestors) => [
   "default-src 'self'", "img-src 'self' data: blob:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", `frame-ancestors ${frameAncestors}`,
 ].join('; ');
+const MAP = 'https://map.zenoxs.cn'; // the server's own 3D map, shown inside the page of the machines
 // Cloudflare inserts its visitor-statistics script into pages it proxies. Allowed on the public page only.
 // Pictures in the members' posts come straight from the official site.
 const PAGE_CSP = `${csp("'self' https://asatorina.top https://*.asatorina.top").replace("data: blob:", "data: blob: https://zenoxs.cn")}; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com`;
@@ -112,19 +113,33 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
   const houseState = () => accounts.mark(store.state());
   const withAvatars = (policy) => policy.replace("img-src 'self'", `img-src 'self' ${accounts.imageSources}`);
 
-  /** The page with the current house embedded, so it draws without a second request. */
-  const sendPage = (req, res) => {
-    const state = houseState();
+  /** A page with its data embedded, so it draws without a second request. */
+  const sendPage = (req, res, name, { title, description, state, policy = PAGE_CSP }) => {
     const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-    const seats = state.factions.reduce((n, f) => n + f.members.length, 0);
-    const html = versioned(load(files.get('/index.html')).body.toString('utf8'))
-      .replaceAll('%TITLE%', () => esc([state.settings.title, state.settings.subtitle].filter(Boolean).join(' - ')))
-      .replaceAll('%DESCRIPTION%', () => esc(`${state.settings.subtitle || state.settings.title}，共 ${seats} 席。点击席位查看成员的官网档案。`))
+    const html = versioned(load(files.get(name)).body.toString('utf8'))
+      .replaceAll('%TITLE%', () => esc(title)).replaceAll('%DESCRIPTION%', () => esc(description))
       .replace('%STATE%', () => JSON.stringify(state).replace(/</g, '\\u003c'));
     const etag = `"${createHash('sha1').update(html).digest('base64url')}"`;
-    const headers = { ETag: etag, 'Cache-Control': 'no-cache', 'Content-Security-Policy': withAvatars(PAGE_CSP) };
+    const headers = { ETag: etag, 'Cache-Control': 'no-cache', 'Content-Security-Policy': withAvatars(policy) };
     if (unchanged(req, etag)) { res.writeHead(304, headers); res.end(); return; }
     send(res, 200, html, { 'Content-Type': TYPES['.html'], ...headers });
+  };
+
+  const sendHouse = (req, res) => {
+    const state = houseState();
+    const { title, subtitle } = state.settings;
+    const seats = state.factions.reduce((n, f) => n + f.members.length, 0);
+    return sendPage(req, res, '/index.html', { state, title: [title, subtitle].filter(Boolean).join(' - '), description: `${subtitle || title}，共 ${seats} 席。点击席位查看成员的官网档案。` });
+  };
+  const sendMachines = async (req, res) => {
+    const { title, subtitle, homeUrl, town } = store.state().settings;
+    const list = store.listMachines();
+    // The outlines are a backdrop: the page never waits for them.
+    const { places } = await feed.read(['places'], 0);
+    return sendPage(req, res, '/machines.html', {
+      state: { settings: { homeUrl, town }, ...list, places: places ?? [] }, policy: `${PAGE_CSP}; frame-src ${MAP}`,
+      title: ['机器点位', subtitle || title].join(' - '), description: `${list.machines.length} 台机器在哪、产什么、怎么去。复制指令就能传送过去。`,
+    });
   };
 
   const saveLogo = async (req, id) => {
@@ -163,6 +178,12 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'POST notices': async (req) => ({ id: store.addNotice(await readJson(req)) }),
     'PATCH notices/:id': async (req, url, id) => { store.updateNotice(id, await readJson(req)); },
     'DELETE notices/:id': (req, url, id) => ({ removed: store.removeNotice(id) }),
+    'POST phomes': async (req) => ({ id: store.addPhome(await readJson(req)) }),
+    'PATCH phomes/:id': async (req, url, id) => { store.updatePhome(id, await readJson(req)); },
+    'DELETE phomes/:id': (req, url, id) => ({ removed: store.removePhome(id) }),
+    'POST machines': async (req) => ({ id: store.addMachine(await readJson(req)) }),
+    'PATCH machines/:id': async (req, url, id) => { store.updateMachine(id, await readJson(req)); },
+    'DELETE machines/:id': (req, url, id) => ({ removed: store.removeMachine(id) }),
     'PUT import': async (req) => { store.importAll(await readJson(req, 2 * 1024 * 1024)); },
     ...accounts.consoleRoutes,
   };
@@ -212,7 +233,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const handler = consoleRoutes[`${req.method} ${path}`] ?? (id && consoleRoutes[`${req.method} ${collection}/:id`]);
     if (!handler) throw new HttpError(404, '没有这个接口');
     const extra = await handler(req, url, id);
-    return sendJson(res, 200, { ...extra, state: houseState(), claims: accounts.forConsole(), updatedAt: store.updatedAt() });
+    return sendJson(res, 200, { ...extra, state: accounts.mark(store.full()), claims: accounts.forConsole(), requests: accounts.machineRequests(), updatedAt: store.updatedAt() });
   };
 
   const handle = async (req, res) => {
@@ -225,7 +246,8 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     if (path === '/api/feed' && req.method === 'POST') return sendJson(res, 200, { notices: store.state().notices, ...(await feed.refresh()) });
     if (!['GET', 'HEAD'].includes(req.method)) throw new HttpError(405, '不支持的请求方式');
 
-    if (path === '/' || path === '/index.html') return sendPage(req, res);
+    if (path === '/' || path === '/index.html') return sendHouse(req, res);
+    if (path === '/machines' || path === '/machines/') return sendMachines(req, res);
     if (path === '/console' || path === '/console/') {
       return send(res, 200, versioned(load(files.get('/console/index.html')).body.toString('utf8')), {
         'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache', 'Content-Security-Policy': withAvatars(CONSOLE_CSP), 'X-Robots-Tag': 'noindex',
@@ -233,6 +255,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     }
     if (path === '/api/parliament') return sendJson(res, 200, { ...houseState(), updatedAt: store.updatedAt() }, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
     if (path === '/api/feed') return sendJson(res, 200, await feed.read(), { 'Cache-Control': 'public, max-age=120' });
+    if (path === '/api/machines') return sendJson(res, 200, store.listMachines(), { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
     if (path === '/healthz') { store.updatedAt(); return send(res, 200, 'ok', { 'Content-Type': 'text/plain' }); }
 
     const icon = path.match(/^\/avatar\/([0-9a-f]{32})\.png$/);
