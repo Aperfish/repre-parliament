@@ -51,7 +51,8 @@
 - 一片地方有很多机器时，在管理台“新增区域”：选一个 PHome 和一个派系的徽标，里面的机器共用这个 PHome，登记时只填各自的坐标。前台按区域收在一起，地图上离得近时合成一个点，放大后散开。
 - 坐标框（`public/place.js`）认得 F3+C 复制的内容、3D 地图的网址、游戏里 PHome 的说明文字和三个数字。
 - 平面图（`public/atlas.js`）按坐标画，不依赖官网；“看 3D 实景”嵌入官网的 3D 地图，网址带 `?world=&x=&y=&z=` 就会对准那里。官网打不开时只少了地标和 3D。
-- 海陆分界（`public/coast.js`）是固定数据 `public/coast/`，由 `node dev/coast.mjs` 从官网地图的群系数据生成：主世界每 64×64 格记一次海占多少，分三个文件（`whole.gz` 只有 15 KB，看全图够用），放得越大画得越细。世界边界扩大后手动重跑一次，要从官网下载约 46 MB，所以不自动跑。
+- 地形（`public/terrain/`）是固定数据，由 `node dev/terrain.mjs` 从官网地图的群系数据生成：三个世界每 64×64 格记一次海占多少、地有多高（按群系估计，不是真实高度），分五种精细度切成小块，看全图约下载 120 KB，放大才取更细的。世界边界扩大后手动重跑一次，解压后约 180 MB，所以不自动跑；后面加一个文件夹路径可以把下载的留着重用。
+- 地形在后台线程里画成小图（`terrain-worker.js`、`terrain-make.js`），页面只管贴图（`terrain.js`），拖动和缩放才跟手。颜色和光照在 `terrain-make.js` 开头。标尺、十字、地标和选中机器的准线在 `chart.js`。
 - 产出可以选游戏里的全部物品（`public/item-names.js`，由 `node dev/items.mjs <版本>` 从 Mojang 的游戏文件生成，服务器升级后重跑一次）。常用的别名和“经验”“羊毛”这类统称在 `public/items.js`。图标在 `public/img/items/`，按物品 ID 命名，取自 [Minecraft Wiki](https://minecraft.wiki)（`Invicon_*`，版权归 Mojang），Wiki 没有的取自游戏文件。没收录的名字也能填，用木桶图标。
 - 访客登记机器要用博客账号登录，每人一天最多 30 台，管理员在 `/console` 核对、修改、批准后才公开。申请记在 `machine_requests` 表，处理完 90 天后删除，不进导出文件；机器和 PHome 会进导出文件和 `backups/`。
 

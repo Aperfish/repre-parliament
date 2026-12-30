@@ -1,21 +1,14 @@
-// The map of the machines: north is up, everything stands where its coordinates say. Behind the pins are sea and land,
-// and the outlines, roads and landmarks that players put on the server's own map, which can be opened here in 3D as well.
-import { createCoast } from './coast.js';
+// The map of the machines: north is up, everything stands where its coordinates say. Behind the pins is the land, and
+// what players marked on the server's own map, which can be opened here in 3D as well.
+import { RULER, drawChart, hits, lengthOf } from './chart.js';
 import { el } from './common.js';
 import { WORLDS, mapUrl } from './place.js';
+import { createTerrain, snap } from './terrain.js';
 
-const SVG = 'http://www.w3.org/2000/svg';
-const [FAR, NEAR] = [0.0015, 4]; // pixels per block
-const CLOSE = 48; // pins nearer to each other than this many pixels are drawn as one
+const [FAR, NEAR] = [0.0026, 4]; // pixels per block
+const CLOSE = 46; // pins nearer to each other than this many pixels are drawn as one
 const FLIGHT = 520;
-const svg = (tag, attributes = {}, ...children) => {
-  const node = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  node.append(...children);
-  return node;
-};
-const nice = (rough) => { const ten = 10 ** Math.floor(Math.log10(rough)); return ten * [1, 2, 5, 10].find((n) => n * ten >= rough); };
-const hits = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+const LATIN = { world: 'OVERWORLD', world_nether: 'NETHER', world_the_end: 'THE END' };
 
 /**
  * `all` are the machines and zones there are; which of them have pins is told by show(). `picture` gives what is on the
@@ -24,19 +17,18 @@ const hits = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
  * all are shown: left, top, right, bottom. `from` is what view() said on another map, to begin with.
  */
 const HOLD = 760; // ms a view taken over stays: until the one page has turned into the other
-export function createAtlas(root, { places, all, picture, onpick, hrefOf, room = () => [85, 95, 85, 95], from = null }) {
+export function createAtlas(root, { places, all, picture, onpick, hrefOf, room = ([w]) => (w < 700 ? [50, 126, 100, 44] : [64, 148, 112, 116]), from = null }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
-  const ground = svg('svg', { class: 'ground', 'aria-hidden': 'true' });
-  const water = el('canvas.water', { 'aria-hidden': 'true' });
-  const coast = createCoast(water, () => draw());
+  const land = el('canvas.land', { 'aria-hidden': 'true' });
+  const terrain = createTerrain(land, () => draw());
   const board = el('div.pins');
-  const stage = el('div.plan', { tabindex: hrefOf ? null : 0, role: 'group', 'aria-label': hrefOf ? '机器位置图' : '机器位置图，方向键移动，加减号缩放' }, water, ground, board);
+  const stage = el('div.plan', { tabindex: hrefOf ? null : 0, role: 'group', 'aria-label': hrefOf ? '机器位置图' : '机器位置图，方向键移动，加减号缩放' }, land, board);
   const worlds = el('div.worlds', { role: 'group', 'aria-label': '选择世界' });
-  const measure = el('p.measure', { 'aria-hidden': 'true' }, el('i'), el('span'));
+  const measure = el('p.measure', { 'aria-hidden': 'true' }, el('span'), el('i'));
   const tool = (text, label, onclick) => el('button', { type: 'button', text, 'aria-label': label, title: label, onclick });
   const tools = el('div.zoom', {}, tool('+', '放大', () => zoom(1.8)), tool('−', '缩小', () => zoom(1 / 1.8)), tool('全部', '显示全部机器', () => fit()));
   const nothing = el('p.nothing', { text: '这个世界里还没有机器。', hidden: true });
-  const legend = el('p.legend', {}, el('i.dry'), '陆地', el('i.wet'), '海洋');
+  const legend = el('p.legend', {}, el('i.deep'), '深海', el('i.shoal'), '浅海', el('i.low'), '平地', el('i.top'), '高山');
   root.append(stage, worlds, nothing, ...(hrefOf ? [] : [legend, measure, tools]));
 
   let machines = [];
@@ -45,6 +37,7 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   let view = from && { x: from.x, z: from.z, s: from.s }; // the middle, and pixels per block
   let held = from ? performance.now() + HOLD : 0;
   let flight = 0;
+  let scaling = false; // the scale is changing just now
   const pins = new Map(); // by the ids they stand for
   const here = () => machines.filter((m) => m.place.world === world);
   const residents = () => all.filter((m) => m.place.world === world);
@@ -52,39 +45,6 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   const clamp = (s) => Math.min(NEAR, Math.max(FAR, s));
 
   /* ---- Drawing ---- */
-  function backdrop([w, h], at, taken) {
-    const step = nice(96 / view.s);
-    const [left, top] = [view.x - w / 2 / view.s, view.z - h / 2 / view.s];
-    let grid = '';
-    const labels = [];
-    for (let x = Math.ceil(left / step) * step; x < left + w / view.s; x += step) {
-      const [px] = at(x, 0);
-      grid += `M${px} 0V${h}`;
-      if (px > 150 && px < w - 90) { labels.push(svg('text', { x: px, y: h - 9, class: 'axis', 'text-anchor': 'middle' }, `X ${x}`)); taken.push([px - 34, h - 24, px + 34, h]); }
-    }
-    for (let z = Math.ceil(top / step) * step; z < top + h / view.s; z += step) {
-      const [, py] = at(0, z);
-      grid += `M0 ${py}H${w}`;
-      if (py > 70 && py < h - 190) { labels.push(svg('text', { x: w - 10, y: py - 5, class: 'axis', 'text-anchor': 'end' }, `Z ${z}`)); taken.push([w - 66, py - 20, w, py]); }
-    }
-    const drawn = [svg('path', { d: grid, class: 'grid' })];
-    for (const { kind, name, points } of places.filter((p) => p.world === world)) {
-      const line = points.map(([x, z]) => at(x, z).map((v) => Math.round(v * 10) / 10));
-      if (!line.some(([x, y]) => x > -200 && y > -200 && x < w + 200 && y < h + 200)) continue;
-      if (kind !== 'landmark') { drawn.push(svg('path', { d: `M${line.join('L')}${kind === 'area' ? 'Z' : ''}`, class: kind })); continue; }
-      const [x, y] = line[0];
-      const words = [x + 9, y - 9, x + 14 + name.length * 13, y + 9];
-      drawn.push(svg('path', { d: `M${x} ${y - 5}l5 5-5 5-5-5z`, class: 'landmark' }));
-      if (!taken.some((r) => hits(r, words))) { taken.push(words); drawn.push(svg('text', { x: x + 11, y: y + 4, class: 'landmark-name' }, name)); }
-    }
-    const shown = new Set(machines);
-    for (const m of residents()) if (!shown.has(m)) { const [x, y] = at(m.place.x, m.place.z); drawn.push(svg('path', { d: `M${x - 4} ${y - 4}h8v8h-8z`, class: 'other' })); }
-    ground.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    ground.replaceChildren(...drawn, ...labels);
-    const length = nice(70 / view.s);
-    measure.firstChild.style.setProperty('width', `${length * view.s}px`);
-    measure.lastChild.textContent = `${length} 格`;
-  }
   function gather(at) {
     const groups = [];
     for (const m of here().sort((a, b) => (b.id === picked) - (a.id === picked))) {
@@ -104,13 +64,23 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     const count = own.length || members.length;
     const name = zone?.name ?? (one ? first.name : `${count} 台`);
     const target = hrefOf && (one ? first : zone); // several that only stand close together are first drawn apart
+    const makes = one ? (first.zone ? '区域' : first.items.slice(0, 3).join('　')) : own.length > 1 ? own.map((m) => m.name).join('、') : '';
     const node = el(`${target ? 'a' : 'button'}.pin${one ? '' : '.many'}`, { ...(target ? { href: hrefOf(target) } : { type: 'button' }), 'aria-label': one ? first.name : `${zone ? `${zone.name}，` : ''}这里有 ${count} 台：${own.map((m) => m.name).join('、')}`, onclick: !target && (() => (one ? onpick(first.id) : open(members))) },
-      el('span.tile', {}, picture(zone ?? own.find((m) => m.items.length) ?? first, one ? 32 : 24), !one && el('b', { text: count })), el('span.name', { text: name }));
+      el('i.spot'), el('span.tile', {}, picture(zone ?? own.find((m) => m.items.length) ?? first, one ? 32 : 24), !one && el('b', { text: count })), el('span.name', {}, el('strong', { text: name }), makes && el('small', { text: makes })));
     node.dataset.status = one ? first.status ?? 'on' : 'on';
     pins.set(key, node);
     board.append(node);
     return [key, node];
   }
+  /** Where the switch between the worlds and the tools lie over the map. */
+  let covers = null;
+  function coveredBy() {
+    if (!covers) { const box = stage.getBoundingClientRect(); covers = [worlds, ...(hrefOf ? [] : [tools, measure, legend])].map((node) => node.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top]); }
+    return covers;
+  }
+  /** Of the name, measured once: it is asked for at every step of a movement. */
+  const widths = new WeakMap();
+  const widthOf = (node) => { if (!widths.has(node)) widths.set(node, node.lastChild.offsetWidth); return widths.get(node); };
   function draw() {
     const [w, h] = size();
     if (!w || !h) return;
@@ -118,38 +88,52 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     const at = (x, z) => [(x - view.x) * view.s + w / 2, (z - view.z) * view.s + h / 2];
     const groups = gather(at);
     const taken = [];
+    const covered = coveredBy();
     const used = new Set();
-    for (const g of groups) taken.push([g.x - 24, g.y - 24, g.x + 24, g.y + 24]);
-    groups.forEach((g, i) => {
+    const chosen = (g) => g.members.some((m) => m.id === picked);
+    for (const g of groups) taken.push([g.x - 23, g.y - 60, g.x + 23, g.y + 7]);
+    // The chosen one gets its name first; then the others, to the right or to the left of their picture.
+    for (const g of [...groups].sort((a, b) => chosen(b) - chosen(a))) {
+      const i = groups.indexOf(g);
       const [key, node] = pinFor(g);
       used.add(key);
       node.style.setProperty('transform', `translate(${Math.round(g.x)}px, ${Math.round(g.y)}px)`);
-      node.classList.toggle('picked', g.members.some((m) => m.id === picked));
-      const half = node.lastChild.offsetWidth / 2;
-      const name = [g.x - half, g.y + 24, g.x + half, g.y + 46];
-      const clear = !taken.some((r, j) => j !== i && hits(r, name));
-      node.classList.toggle('mute', !clear && !g.members.some((m) => m.id === picked));
-      if (clear) taken.push(name);
-    });
+      node.classList.toggle('picked', chosen(g));
+      const wide = widthOf(node);
+      const sides = [[g.x + 23, g.y - 58, g.x + 23 + wide, g.y - 14], [g.x - 23 - wide, g.y - 58, g.x - 23, g.y - 14]];
+      const free = (r) => r[0] > 2 && r[2] < w - (hrefOf ? 2 : RULER) && !taken.some((t, j) => j !== i && hits(t, r)) && !covered.some((t) => hits(t, r));
+      const side = sides.findIndex(free);
+      node.classList.toggle('left', side === 1 || (side < 0 && sides[0][2] > w));
+      node.classList.toggle('mute', side < 0 && !chosen(g));
+      if (side >= 0 || chosen(g)) taken.push(sides[Math.max(0, side)]);
+    }
     for (const [key, node] of pins) if (!used.has(key)) { node.remove(); pins.delete(key); }
-    backdrop([w, h], at, taken);
+    const ratio = terrain.draw({ world, ...view }, [w, h], scaling);
+    const shown = new Set(machines);
+    drawChart(terrain.pen, ratio, [w, h], view, {
+      places: places.filter((p) => p.world === world), others: residents().filter((m) => !shown.has(m)).map((m) => m.place),
+      picked: here().find((m) => m.id === picked)?.place, rulers: !hrefOf, taken: [...taken, ...covered],
+    });
+    const length = lengthOf(110, view.s);
+    measure.lastChild.style.setProperty('width', `${length * view.s}px`);
+    measure.firstChild.textContent = `${length} 格`;
     legend.hidden = world !== 'world'; // only there is a sea
-    if (legend.hidden) coast.clear(); else coast.draw(view, [w, h]);
     nothing.hidden = here().length > 0;
   }
 
   /* ---- Moving about ---- */
   function fly(to, jump = still.matches) {
     cancelAnimationFrame(flight);
-    const target = { ...to, s: clamp(to.s) };
-    if (jump || !view) { view = target; draw(); return; }
+    const target = { ...to, s: snap(clamp(to.s)) };
+    if (jump || !view) { scaling = false; view = target; draw(); return; }
     const from = view;
     const start = Math.max(performance.now(), held);
     const tick = (now) => {
       if (now < start) { flight = requestAnimationFrame(tick); return; }
       const t = Math.min(1, (now - start) / FLIGHT);
       const e = 1 - (1 - t) ** 3;
-      view = { x: from.x + (target.x - from.x) * e, z: from.z + (target.z - from.z) * e, s: from.s * (target.s / from.s) ** e };
+      view = t < 1 ? { x: from.x + (target.x - from.x) * e, z: from.z + (target.z - from.z) * e, s: from.s * (target.s / from.s) ** e } : target;
+      scaling = t < 1 && target.s !== from.s;
       draw();
       if (t < 1) flight = requestAnimationFrame(tick);
     };
@@ -162,19 +146,26 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     const zs = (list.length ? list : [{ place: { x: 0, z: 0 } }]).map((m) => m.place.z);
     const [a, b, c, d] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     const least = list.length > 1 ? 40 : 6000; // blocks to be seen around a single one
-    const [left, top, right, bottom] = room();
+    const [left, top, right, bottom] = room([w, h]);
     const s = clamp(Math.min((w - left - right) / Math.max(b - a, least), (h - top - bottom) / Math.max(d - c, least)));
     fly({ x: (a + b) / 2 - (left - right) / 2 / s, z: (c + d) / 2 - (top - bottom) / 2 / s, s }, jump);
   }
   /** Without a point it is the chosen machine that stays where it is, if it is in sight, or else the middle. */
+  let rest;
   function zoom(by, point, jump) {
     const [w, h] = size();
     const m = here().find((one) => one.id === picked);
     const spot = m && [(m.place.x - view.x) * view.s + w / 2, (m.place.z - view.z) * view.s + h / 2];
     const [px, py] = point ?? (spot && spot[0] > 0 && spot[1] > 0 && spot[0] < w && spot[1] < h ? spot : [w / 2, h / 2]);
-    const s = clamp(view.s * by);
     const [x, z] = [view.x + (px - w / 2) / view.s, view.z + (py - h / 2) / view.s]; // stays under the pointer
-    fly({ x: x - (px - w / 2) / s, z: z - (py - h / 2) / s, s }, jump);
+    const about = (s) => ({ x: x - (px - w / 2) / s, z: z - (py - h / 2) / s, s });
+    if (!jump) { fly(about(snap(clamp(view.s * by)))); return; }
+    cancelAnimationFrame(flight);
+    view = about(clamp(view.s * by));
+    scaling = true;
+    draw();
+    clearTimeout(rest);
+    rest = setTimeout(() => { scaling = false; view = about(snap(view.s)); draw(); }, 140); // and sharp again
   }
   /** Several in one spot: closer until they come apart, or one after another when they really stand together. */
   function open(members) {
@@ -222,19 +213,21 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     });
   }
   if (!hrefOf) handle();
-  new ResizeObserver(() => { if (hrefOf && view) fit(undefined, true); else draw(); }).observe(stage);
+  document.fonts?.ready.then(() => { for (const node of pins.values()) widths.delete(node); covers = null; draw(); }); // names are measured, and numbers written, with the real fonts
+  new ResizeObserver(() => { covers = null; if (hrefOf && view) fit(undefined, true); else draw(); }).observe(stage);
 
   /* ---- The three worlds ---- */
   function drawWorlds() {
     worlds.replaceChildren(...Object.entries(WORLDS).map(([key, name]) => {
       const count = machines.filter((m) => m.place.world === key).length;
-      return el('button', { type: 'button', 'aria-pressed': String(key === world), onclick: () => visit(key) }, name, el('b', { text: count }));
+      return el('button', { type: 'button', 'aria-pressed': String(key === world), onclick: () => visit(key) }, el('b', { text: count }), el('span', {}, name, el('small', { lang: 'en', 'aria-hidden': 'true', text: LATIN[key] })));
     }));
   }
   function visit(next) {
     if (next === world) { fit(); return; }
     world = next;
     view = null;
+    covers = null;
     drawWorlds();
     draw();
     if (!still.matches) stage.animate({ opacity: [0.15, 1] }, { duration: 280, easing: 'ease-out' });

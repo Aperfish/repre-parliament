@@ -50,7 +50,7 @@ const wide = matchMedia('(min-width: 1100px) and (min-height: 640px)');
 /** What of the map lies under the slanted edges and the switch between the worlds. */
 function room() {
   const cut = parseFloat(getComputedStyle(section).paddingTop);
-  return wide.matches ? [map.clientWidth * 0.2, cut + 110, 110, cut * 0.6 + 80] : [70, 116, 70, 64];
+  return wide.matches ? [map.clientWidth * 0.18, cut + 128, 150, cut * 0.6 + 60] : [64, 128, 84, 40];
 }
 function prepare() {
   atlas = createAtlas(map, { places: [], all: [...zones, ...machines], picture, hrefOf: ({ id }) => `${PAGE}#${id}`, room });

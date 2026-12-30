@@ -6,9 +6,12 @@ import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { createFakeBlog } from '../dev/fake-blog.js';
-import { FILES, OUTSIDE, PATCH, SIDE, halve, settle, trace } from '../public/coast.js';
+import { lengthOf } from '../public/chart.js';
 import { ITEMS, guess, itemOf, pictureOf } from '../public/items.js';
 import { mapUrl, readPlace, way } from '../public/place.js';
+import { snap } from '../public/terrain.js';
+import { OUTSIDE, SEA, SIDE, SQUARES, TILE, trace } from '../public/terrain-make.js';
+import THERE from '../public/terrain-tiles.js';
 import { createApp } from '../server/app.js';
 import { parsePlaces } from '../server/feed.js';
 import { openStore } from '../server/store.js';
@@ -86,62 +89,73 @@ test('every item of the game is there, has a picture, and is found by name, by o
   assert.equal(itemOf('没见过的东西').id, 'barrel');
 });
 
-/** Collects what trace() draws: the area of the filled parts, and the length of the shore. */
-function survey(rows, patch = [0, 0]) {
-  const side = rows.length;
-  const pen = () => { const shapes = []; return { shapes, moveTo: (...p) => shapes.push([p]), lineTo: (...p) => shapes.at(-1).push(p), closePath() {} }; };
-  const pens = { land: pen(), sea: pen(), shore: pen() };
-  trace({ side, v: Uint8Array.from(rows.flat()) }, ...patch, pens);
-  const area = ({ shapes }) => shapes.reduce((sum, s) => sum + s.reduce((a, [x, y], i) => { const [u, v] = s[(i + 1) % s.length]; return a + (x * v - u * y) / 2; }, 0), 0);
-  const length = ({ shapes }) => shapes.reduce((sum, [[x, y], [u, v]]) => sum + Math.hypot(u - x, v - y), 0);
-  return { land: area(pens.land), sea: area(pens.sea), shore: length(pens.shore), lines: pens.shore.shapes };
+/** Collects what trace() draws: the area of the land, and the shore. */
+function survey(rows, { from = [0, 0], cells = rows.length - 1 } = {}) {
+  const wet = Float32Array.from(rows.slice(from[1], from[1] + cells + 1).flatMap((row) => row.slice(from[0], from[0] + cells + 1)));
+  const pen = () => { const shapes = []; return { shapes, moveTo: (...p) => shapes.push([p]), lineTo: (...p) => shapes.at(-1).push(p), rect: (x, y, w, h) => shapes.push([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]), closePath() {} }; };
+  const pens = { dry: pen(), shore: pen() };
+  trace(wet, cells, ...from, pens);
+  const near = (v) => Math.round(v * 1e4) / 1e4;
+  return {
+    dry: near(pens.dry.shapes.reduce((sum, s) => sum + s.reduce((a, [x, y], i) => { const [u, v] = s[(i + 1) % s.length]; return a + (x * v - u * y) / 2; }, 0), 0)),
+    shore: near(pens.shore.shapes.reduce((sum, [[x, y], [u, v]]) => sum + Math.hypot(u - x, v - y), 0)),
+    lines: pens.shore.shapes,
+  };
 }
 test('the coast runs between sea and land, and not along the end of the world', () => {
-  const [L, M, S, X] = [0, 4, 8, OUTSIDE];
-  assert.deepEqual(survey([[L, L, S, S], [L, L, S, S], [L, L, S, S], [L, L, S, S]]), { land: 9, sea: 4.5, shore: 3, lines: [0, 1, 2].map((y) => [[1.5, y], [1.5, y + 1]]) });
-  assert.equal(survey([[L, M, S], [L, M, S], [L, M, S]]).sea, 2, 'a mixed square lies on the line');
+  const [L, S, X] = [0, 8, OUTSIDE];
+  assert.deepEqual(survey([[L, L, S, S], [L, L, S, S], [L, L, S, S], [L, L, S, S]]), { dry: 4.5, shore: 3, lines: [0, 1, 2].map((y) => [[1.5, y], [1.5, y + 1]]) });
+  assert.ok(survey([[L, 6], [L, 6]]).dry > survey([[L, S], [L, S]]).dry, 'the line lies nearer to the more mixed square');
   const island = survey([[S, S, S], [S, L, S], [S, S, S]]);
-  assert.deepEqual([island.land, island.sea, island.lines.length], [4, 3.5, 4]);
+  assert.deepEqual([island.dry, island.lines.length], [0.5, 4]);
   assert.equal(survey([[L, S], [S, L]]).lines.length, 2, 'two dry corners are two lines');
-  for (const rows of [[[L, S], [S, L]], [[S, L], [L, S]]]) for (const [[x, y], [u, v]] of survey(rows).lines) assert.equal(Math.hypot(u - x, v - y), Math.SQRT1_2, 'each goes round its own corner');
-  assert.deepEqual([survey([[S, S, X], [S, S, X], [S, S, X]]).shore, survey([[S, S, X], [S, S, X], [S, S, X]]).sea], [0, 3]);
-  assert.deepEqual(survey([[X, X], [X, X]]), { land: 0, sea: 0, shore: 0, lines: [] });
+  for (const rows of [[[L, S], [S, L]], [[S, L], [L, S]]]) for (const [[x, y], [u, v]] of survey(rows).lines) assert.ok(Math.abs(Math.hypot(u - x, v - y) - Math.SQRT1_2) < 1e-6, 'each goes round its own corner');
+  assert.deepEqual([survey([[L, L, X], [L, L, X], [L, L, X]]).shore, survey([[L, L, X], [L, L, X], [L, L, X]]).dry], [0, 3]);
+  assert.deepEqual(survey([[X, X], [X, X]]), { dry: 0, shore: 0, lines: [] });
 });
 
-test('patches fit together, and the coarser coast has as much sea', () => {
-  const side = 130;
-  const v = Uint8Array.from({ length: side * side }, (_, k) => (Math.sin(k % side / 9) + Math.cos(Math.floor(k / side) / 7) > 0 ? 8 : 0));
-  const rows = Array.from({ length: side }, (_, j) => [...v.slice(j * side, (j + 1) * side)]);
-  const patches = Array.from({ length: Math.ceil(side / PATCH) }, (_, k) => k);
-  const all = patches.flatMap((b) => patches.map((a) => survey(rows, [a, b])));
-  assert.equal(Math.round(all.reduce((sum, p) => sum + p.land, 0)), (side - 1) ** 2, 'nothing twice, nothing missing');
-  const wet = (g) => g.v.reduce((sum, x) => sum + x, 0) / 8 / g.v.length;
-  const half = halve({ square: 64, side, v });
-  assert.deepEqual([half.square, half.side], [128, 65]);
-  assert.ok(Math.abs(wet(half) - wet({ v })) < 0.01);
+test('patches fit together', () => {
+  const side = 41;
+  const rows = Array.from({ length: side }, (_, j) => Array.from({ length: side }, (__, i) => (Math.sin(i / 5) + Math.cos(j / 4) > 0 ? 8 : 0)));
+  const all = [0, 20].flatMap((y) => [0, 20].map((x) => survey(rows, { from: [x, y], cells: 20 })));
+  const whole = survey(rows);
+  for (const what of ['dry', 'shore']) assert.ok(Math.abs(all.reduce((sum, one) => sum + one[what], 0) - whole[what]) < 0.01, what);
 });
 
-test('specks are left out of the coarse coast, but not at the end of the world', () => {
-  const side = 9;
-  const land = (...at) => { const v = new Uint8Array(side * side).fill(8); for (const [x, y] of at) v[y * side + x] = 0; return v; };
-  const dry = ({ v }) => v.reduce((n, x) => n + (x < 4), 0);
-  const [small, large] = [[[4, 4], [5, 4], [4, 5], [5, 5]], [[4, 4], [5, 4], [4, 5], [5, 5], [6, 5]]];
-  assert.deepEqual([dry(settle({ side, v: land(...small) })), dry(settle({ side, v: land(...large) })), dry(settle({ side, v: land([0, 3]) }))], [0, 5, 1]);
-  const edge = land([4, 4]);
-  edge[4 * side + 5] = OUTSIDE;
-  assert.deepEqual([dry(settle({ side, v: edge })), settle({ side, v: edge }).v[4 * side + 5]], [1, OUTSIDE]);
-});
-
-test('the data of the coast covers the world', () => {
-  for (const [square, name] of FILES) {
-    const v = gunzipSync(readFileSync(new URL(`../public/coast/${name}`, import.meta.url)));
-    const side = SIDE / square;
-    assert.equal(v.length, side * side, name);
-    const at = (x, z) => v[Math.floor((z + SIDE / 2) / square) * side + Math.floor((x + SIDE / 2) / square)];
-    assert.ok(v.every((x) => x <= OUTSIDE));
-    assert.equal(at(-101000, -101000), OUTSIDE);
-    assert.ok([[-20249, 3911], [0, 0], [56022, 56032]].every(([x, z]) => at(x, z) < OUTSIDE));
+test('the land covers the worlds, and what is listed is there', () => {
+  const folder = new URL('../public/terrain/', import.meta.url);
+  const tile = (world, square, a, b) => gunzipSync(readFileSync(new URL(`${world}/${square}/${a}-${b}.gz`, folder)));
+  assert.deepEqual(Object.keys(THERE), ['world', 'world_nether', 'world_the_end']);
+  for (const [world, sizes] of Object.entries(THERE)) for (const square of SQUARES) {
+    const across = SIDE / square / TILE;
+    const listed = [...sizes[square]].flatMap((there, k) => (there === '1' ? [`${k % across}-${Math.floor(k / across)}.gz`] : []));
+    assert.equal(sizes[square].length, across ** 2);
+    assert.deepEqual(readdirSync(new URL(`${world}/${square}/`, folder)).sort(), listed.sort(), `${world} ${square}`);
+    const [a, b] = listed[0].slice(0, -3).split('-');
+    const data = tile(world, square, a, b);
+    assert.equal(data.length, 2 * TILE * TILE);
+    assert.ok(data.subarray(0, TILE * TILE).every((v) => v <= OUTSIDE) && data.subarray(TILE * TILE).every((v) => v <= 30));
   }
+  /** Eighths of sea at a place. */
+  const at = (world, square, x, z) => { const [i, j] = [x, z].map((v) => Math.floor((v + SIDE / 2) / square)); return tile(world, square, Math.floor(i / TILE), Math.floor(j / TILE))[(j % TILE) * TILE + (i % TILE)]; };
+  for (const square of SQUARES) {
+    assert.equal(at('world', square, -101000, 0), OUTSIDE);
+    assert.ok([[-20249, 3911], [0, 0], [56022, 56032]].every(([x, z]) => at('world', square, x, z) < OUTSIDE));
+  }
+  assert.ok(at('world_the_end', 64, 0, 0) < SEA, 'the main island');
+  assert.ok(at('world_the_end', 64, 4312, 9000) >= SEA, 'nothing around it');
+});
+
+test('scales on which pictures fit the screen, and round lengths for the ruler', () => {
+  globalThis.devicePixelRatio = 1.5;
+  for (const s of [0.0026, 0.0126, 0.05, 0.31, 1.7, 4]) {
+    const near = snap(s);
+    assert.ok(Math.abs(near / s - 1) < 0.02, `${s} becomes ${near}`);
+    assert.equal(snap(near), near, 'and stays there');
+    const length = lengthOf(110, s);
+    assert.ok(length * s <= 110 && length * s > 110 / 2.6 && /^[125]0*$/.test(String(length)), `${length} blocks at ${s}`);
+  }
+  delete globalThis.devicePixelRatio;
 });
 
 test('of the map only outlines, roads and named landmarks are taken', () => {

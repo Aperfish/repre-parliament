@@ -138,11 +138,7 @@
   .goods { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); justify-content: start; margin-inline: calc(-1 * var(--side)); padding: 0 var(--side) 2px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
   .goods::-webkit-scrollbar { display: none; }
   .finder .btn { min-height: 44px; padding-inline: 16px; }
-  .worlds button { padding: 0 12px; }
-  .zoom { right: 10px; bottom: 30px; }
-  .measure { bottom: 30px; }
-  .legend { bottom: 80px; }
-  .axis { font-size: 11px; }
+  .zoom { right: 32px; bottom: 32px; }
   .machine { padding-left: 14px; }
   .who { gap: 12px; }
   .key { min-height: 56px; }

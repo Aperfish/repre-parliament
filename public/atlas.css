@@ -8,47 +8,71 @@
 .blazon .emblem { width: var(--size); height: var(--size); background: #fff; }
 .pin.many .blazon { width: 28px; height: 28px; }
 
-.plan, .water, .ground, .pins { position: absolute; inset: 0; }
+.plan, .land, .pins { position: absolute; inset: 0; }
 .plan { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .plan.held { cursor: grabbing; }
 .plan:focus-visible { outline-offset: -4px; }
-.ground { width: 100%; height: 100%; fill: none; pointer-events: none; }
-.water { --land: #29312f; --sea: #0b1d27; --shore: #3f7587; width: 100%; height: 100%; pointer-events: none; }
-.grid { stroke: #9fc3d11c; stroke-width: 1; }
-.area { fill: #9fb3c11f; stroke: #7d929c; stroke-width: 1.5; }
-.road { stroke: #5d6f78; stroke-width: 2; }
-.other { fill: #5f7078; }
-.landmark { fill: #c5d1d5; }
-.landmark-name, .axis { paint-order: stroke; stroke: #0b1317; stroke-width: 4px; stroke-linejoin: round; }
-.landmark-name { fill: #c5d1d5; font: 400 13px var(--body); }
-.axis { fill: #93a3a9; font: 500 12px var(--number); }
+.land { width: 100%; height: 100%; pointer-events: none; }
 .pins { pointer-events: none; }
-.pin { position: absolute; top: -24px; left: -24px; display: block; width: 48px; height: 48px; padding: 0; border: 0; background: none; color: var(--paper); pointer-events: auto; cursor: pointer; }
-.pin .tile { width: 48px; height: 48px; transition: background-color .18s; }
-.pin .name { position: absolute; top: 51px; left: 50%; translate: -50% 0; padding: 2px 7px 1px; background: #080a0bd9; font: 600 14px/1.3 var(--body); white-space: nowrap; }
-.pin.mute .name { visibility: hidden; }
+
+/* A flag on the spot: the picture above it, what it is beside the picture, and a foot that stands exactly where the
+   machine does. The box of the button begins 22px left of the spot and 58px above it. */
+.pin { position: absolute; top: -58px; left: -22px; display: block; width: 44px; height: 64px; padding: 0; border: 0; background: none; color: var(--paper); text-align: left; text-decoration: none; pointer-events: auto; cursor: pointer; }
+.pin .tile { position: relative; width: 44px; height: 44px; background: #e4e9ea; clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%, 0 9px); transition: background-color .18s; }
 .pin.many .tile { grid-template-columns: auto auto; gap: 1px; }
-.pin.many b { color: var(--ink); font: 500 19px/1 var(--number); }
-.pin.picked { z-index: 2; }
-.pin.picked .tile { background: var(--signal); }
-.pin.picked .name { background: var(--signal); color: var(--ink); }
-.pin.picked::before { content: ''; position: absolute; z-index: -1; inset: -6px; background: var(--paper); clip-path: polygon(0 0, 100% 0, 100% 76%, 76% 100%, 0 100%); }
+.pin.many b { color: var(--ink); font: 500 18px/1 var(--number); }
+.pin[data-status='repair'] .tile::after { content: ''; position: absolute; right: 0; bottom: 0; border: 7px solid; border-color: transparent #ffc93c #ffc93c transparent; }
+.spot { position: absolute; left: 21px; top: 44px; width: 2px; height: 14px; background: var(--paper); }
+.spot::after { content: ''; position: absolute; left: -4px; top: 9px; width: 10px; height: 10px; background: var(--paper); box-shadow: inset 0 0 0 2px var(--ink), 0 0 0 1px var(--paper); transform: rotate(45deg); }
+.pin .name { position: absolute; top: 0; left: 44px; display: grid; align-content: center; gap: 1px; box-sizing: border-box; height: 44px; max-width: 210px; padding: 1px 18px 0 10px; background: rgb(8 10 11 / .88); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%); white-space: nowrap; }
+.pin .name strong { font: 700 15px/1.2 var(--title); }
+.pin .name small { overflow: hidden; text-overflow: ellipsis; font: 400 12px/1.25 var(--body); color: #b6c2c6; }
+.pin.left .name { left: auto; right: 44px; padding: 1px 10px 0 18px; clip-path: polygon(0 0, 100% 0, 100% 100%, 11px 100%, 0 calc(100% - 11px)); text-align: right; }
+.pin.left .tile { clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
+.pin.mute .name { visibility: hidden; }
+.pin.mute .tile { clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px); }
 .pin:is(:hover, :focus-visible) { z-index: 3; }
 .pin:is(:hover, :focus-visible) .name { visibility: visible; }
-.pin:hover .tile { background: var(--signal); }
+.pin:is(:hover, :focus-visible) .tile, .pin.picked .tile { background: var(--signal); }
+.pin.picked { z-index: 2; }
+.pin.picked .name { background: var(--paper); color: var(--ink); }
+.pin.picked .name small { color: #45535a; }
+.pin.picked .spot, .pin.picked .spot::after { background: var(--signal); }
+.pin.picked .spot::after { box-shadow: inset 0 0 0 2px var(--ink), 0 0 0 1px var(--signal); }
+/* Four corners close in on the one that is chosen. */
+.pin.picked::before {
+  content: ''; position: absolute; inset: 47px 11px -5px; --c: var(--signal);
+  background: linear-gradient(var(--c) 0 0) 0 0 / 6px 2px, linear-gradient(var(--c) 0 0) 0 0 / 2px 6px, linear-gradient(var(--c) 0 0) 100% 0 / 6px 2px, linear-gradient(var(--c) 0 0) 100% 0 / 2px 6px,
+    linear-gradient(var(--c) 0 0) 0 100% / 6px 2px, linear-gradient(var(--c) 0 0) 0 100% / 2px 6px, linear-gradient(var(--c) 0 0) 100% 100% / 6px 2px, linear-gradient(var(--c) 0 0) 100% 100% / 2px 6px;
+  background-repeat: no-repeat; animation: aim .38s cubic-bezier(.16, 1, .3, 1);
+}
+@keyframes aim { from { opacity: 0; transform: scale(2.4); } }
+
 .worlds, .zoom { position: absolute; z-index: 3; display: flex; background: var(--ink); }
-.worlds { top: 16px; left: 40px; border: 1px solid #3b494e; }
-.worlds button, .zoom button { min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--text); font: 400 15px/1 var(--body); cursor: pointer; transition: color .18s, background-color .18s; }
-.worlds b { margin-left: 7px; font: 500 16px/1 var(--number); }
-.worlds [aria-pressed='true'] { background: var(--paper); color: var(--ink); font-weight: 600; }
+.worlds { top: 16px; left: 40px; }
+.worlds button { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px 0 14px; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; transition: color .18s, background-color .18s; }
+.worlds button + button::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: #3b494e; }
+.worlds b { font: 500 25px/1 var(--number); }
+.worlds span { display: grid; gap: 1px; font: 600 14px/1.2 var(--body); }
+.worlds small { font: 500 11px/1.1 var(--number); letter-spacing: .04em; color: #83939a; }
+.worlds [aria-pressed='true'] { background: var(--paper); color: var(--ink); box-shadow: inset 0 -4px 0 var(--signal); }
+.worlds [aria-pressed='true'] small { color: #56656b; }
+.worlds [aria-pressed='true'] + button::before, .worlds [aria-pressed='true']::before { display: none; }
 .worlds button:not([aria-pressed='true']):hover, .zoom button:hover { color: var(--signal); }
-.zoom { right: 16px; bottom: 34px; flex-direction: column; border: 1px solid #3b494e; }
-.zoom button { min-width: 48px; padding: 0 8px; }
+.zoom { right: 40px; bottom: 40px; flex-direction: column; }
+.zoom button { min-width: 46px; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--paper); font: 400 14px/1 var(--body); cursor: pointer; transition: color .18s; }
 .zoom button + button { border-top: 1px solid #3b494e; }
-.zoom button:not(:last-child) { font-size: 24px; }
-.legend { position: absolute; left: 40px; bottom: 84px; display: flex; align-items: center; gap: 7px; padding: 6px 10px 5px 8px; background: #080a0bd9; font-size: 13px; line-height: 1; color: var(--paper); pointer-events: none; }
-.legend i { width: 18px; height: 13px; border: 1px solid #3f7587; background: #29312f; }
-.legend .wet { margin-left: 9px; background: #0b1d27; }
-.measure { position: absolute; left: 40px; bottom: 34px; padding: 6px 8px 4px; background: #080a0bd9; font: 500 13px/1.3 var(--number); color: var(--paper); pointer-events: none; }
-.measure i { display: block; height: 7px; margin-bottom: 4px; border: solid var(--text); border-width: 0 2px 2px; }
-.nothing { position: absolute; top: 50%; left: 50%; translate: -50% -50%; pointer-events: none; }
+.zoom button:not(:last-child) { font-size: 23px; }
+.legend { position: absolute; left: 40px; bottom: 40px; display: flex; align-items: center; height: 30px; padding: 0 12px 0 10px; background: rgb(8 10 11 / .88); font-size: 13px; line-height: 1; color: #c5d1d5; pointer-events: none; }
+.legend i { width: 16px; height: 10px; margin: 0 6px 0 14px; border: 1px solid #66777e; }
+.legend i:first-child { margin-left: 0; }
+.legend .deep { background: #080b0d; } .legend .shoal { background: #131b1f; } .legend .low { background: #252c30; } .legend .top { background: #808d93; }
+.measure { position: absolute; left: 40px; bottom: 78px; padding: 6px 10px 8px; background: rgb(8 10 11 / .88); font: 500 13px/1.2 var(--number); color: var(--paper); pointer-events: none; }
+.measure i { display: block; height: 5px; margin-top: 5px; border: 1px solid var(--paper); background: linear-gradient(90deg, var(--paper) 50%, var(--ink) 0); }
+.nothing { position: absolute; top: 50%; left: 50%; translate: -50% -50%; padding: 8px 14px; background: rgb(8 10 11 / .88); pointer-events: none; }
+@media (max-width: 760px) {
+  .worlds button { min-height: 44px; gap: 8px; padding: 0 13px 0 11px; }
+  .worlds b { font-size: 21px; }
+  .worlds small, .pin .name small, .legend, .measure { display: none; } /* the rulers tell the scale as well */
+  .pin .name { padding-right: 16px; }
+}

@@ -21,9 +21,8 @@
 }
 .enter { min-height: 58px; margin-top: 10px; padding-inline: 38px; font-size: 18px; }
 
-.sites .atlas { overflow: hidden; background: #10181c; }
+.sites .atlas { overflow: hidden; background: #0d1215; }
 .sites .plan { cursor: default; touch-action: auto; }
-.sites .axis { display: none; }
 .sites .pin { text-decoration: none; }
 
 /* A black sheet slides off the map, and the pins drop onto it. */
@@ -56,7 +55,6 @@
 }
 @media (max-width: 760px) {
   .wants li:nth-child(n + 9):not(:last-child) { display: none; }
-  .worlds button { padding: 0 12px; }
   .enter { justify-self: stretch; }
 }
 @media (prefers-reduced-motion: reduce) { .motion .sites .atlas.reveal::after { display: none; } }
