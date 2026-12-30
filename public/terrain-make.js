@@ -126,6 +126,7 @@ function coverNear(grid, u, v) {
 const PAPER = '#101116';
 export const WATER = ['#598cd7', '#599ce3', '#59acec', '#65bef6', '#80d7ff'];
 export const VOID = '#9674d6';
+const COAST = '#66baff'; // the only line of the sea: how deep it is, is told by the dots alone
 
 // Smooth the estimates before tracing. The complete filter footprint is inside RIM,
 // so a line that leaves one patch arrives in its neighbour at the same angle.
@@ -184,7 +185,7 @@ function dots(ink, { a, b, size, ratio, world }, { field, n, kinds }) {
 
 function print(ink, job, shape) {
   const { size, ratio, square, a, b, world } = job;
-  const { lines, shore, depths, dye } = shape;
+  const { lines, shore, dye } = shape;
   const scale = size / PATCH;
   const unit = scale / 2;
   ink.fillStyle = PAPER;
@@ -202,9 +203,8 @@ function print(ink, job, shape) {
     ink.lineWidth = width * ratio / unit;
     ink.stroke(path);
   };
-  stroke(depths, '#66baff', 0.85, 0.32);
   stroke(lines, ink.createPattern(dye, 'no-repeat'), world === 'world_nether' ? 1.35 : 1.1, 0.56);
-  stroke(shore, world === 'world_the_end' ? COLORS.end : '#eddfae', 1.15, 0.60);
+  stroke(shore, world === 'world_the_end' ? COLORS.end : COAST, 1.15, 0.60);
   ink.restore();
 
   // At walking distance, show Minecraft's actual chunk boundaries. Start the stroke
@@ -331,16 +331,15 @@ export function createMaker() {
     const roomy = square < SQUARES[0]; // closer than the data there is space for more lines
     soften(field, n, roomy ? 1 : 2);
     if (!roomy) soften(field, n, 2);
-    const shore = new Path2D(), lines = new Path2D(), depths = new Path2D();
+    const shore = new Path2D(), lines = new Path2D();
     const contour = (level, path) => {
       if (low < level && high >= level) trace(field, n - 1, 0.5, 0.5, { shore: path }, level);
     };
     if (!nether) contour(0, shore);
-    if (!nether && !end) for (const level of (roomy ? [-7.5, -4.5, -2.5] : smooth ? [-6.5, -3] : [-6.5])) contour(level, depths);
     const levels = end ? [9.5] : nether ? [7.5, 10.5, 13.5, 16.5, 19.5, 21.5, 23.5, 25.5, 27.5]
       : roomy ? [3.5, 7.5, 11.5, 15.5, 19.5] : [5.5, 11.5, 17.5];
     for (const level of levels) contour(level, lines);
-    return shapes.set(key, { n, field, kinds, dye, shore, lines, depths });
+    return shapes.set(key, { n, field, kinds, dye, shore, lines });
   }
   return {
     /** Sees to it that the data for this patch is on its way. */
