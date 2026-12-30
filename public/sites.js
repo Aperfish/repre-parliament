@@ -55,8 +55,9 @@ function room() {
 function prepare() {
   atlas = createAtlas(map, { places: [], all: [...zones, ...machines], picture, hrefOf: ({ id }) => `${PAGE}#${id}`, room });
   atlas.show([...zones, ...machines]);
-  // The other page is fetched ahead, so that going there is one movement and no wait.
-  for (const [name, as] of [['machines.js', 'script'], ['machine-form.js', 'script'], ['machines.css', 'style'], ['machine-form.css', 'style']]) document.head.append(el('link', { rel: 'prefetch', as, href: new URL(name, import.meta.url).href }));
+  // The other page is fetched ahead, so that going there is one movement and no wait. Its files go into the cache by
+  // plain requests, as Safari does not know the link that fetches the page itself.
+  for (const name of ['machines.js', 'machine-form.js', 'machines.css', 'machine-form.css']) fetch(new URL(name, import.meta.url), { priority: 'low' }).then((res) => res.arrayBuffer()).catch(() => { /* then it is fetched over there */ });
   document.head.append(el('link', { rel: 'prefetch', href: PAGE }));
 }
 new IntersectionObserver(([{ isIntersecting }], observer) => { if (isIntersecting) { observer.disconnect(); prepare(); } }, { rootMargin: '100% 0px' }).observe(section);
