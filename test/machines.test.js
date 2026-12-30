@@ -385,3 +385,10 @@ test('a region of the map of Xaero is read block by block, with what one sees th
   assert.deepEqual(columns.get('128 65'), { state: { Name: 'minecraft:sand' }, height: 300, biome: 'minecraft:ocean', over: [] });
   assert.deepEqual(columns.get('143 79'), { state: { Name: 'minecraft:grass_block' }, height: 64, biome: null, over: [] });
 });
+
+test('the page of the machines has every part its script asks for', () => {
+  const [page, script] = ['machines.html', 'machines.js'].map((name) => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8'));
+  const asked = [...script.matchAll(/\$\('([\w-]+)'\)/g)].map(([, id]) => id);
+  assert.ok(asked.length > 20);
+  for (const id of new Set(asked)) assert.ok(page.includes(`id="${id}"`), id);
+});

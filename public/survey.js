@@ -43,37 +43,41 @@ export function createSurvey(redraw) {
     for (const one of spare.slice(0, -SPARE)) { one.large.close(); Object.assign(one, { large: null, times: 0 }); }
   }
 
-  /** Draws what is in sight; `ratio` is how many pixels of the screen one of the page has. While `moving`, nothing is asked for that may not be needed. */
-  return function draw(pen, ratio, [w, h], { world, x, z, s }, moving) {
+  const levelFor = (size) => LEVELS.findLast((by) => by * size <= 1.4) ?? 1;
+  /** The tiles of a level that are in sight, with where they go. */
+  function inSight(place, by, { x, z, s }, ratio, [w, h]) {
+    const side = TILE * by;
+    const edge = (start, middle, wide, end, i) => Math.round(((start + Math.min(end, i * side) - middle) * s + wide / 2) * ratio);
+    const range = (start, middle, wide, end) => [Math.max(0, Math.floor((middle - wide / 2 / s - start) / side)), Math.min(Math.ceil(end / side), Math.ceil((middle + wide / 2 / s - start) / side))];
+    const [[a0, a1], [b0, b1]] = [range(place.x, x, w, place.w), range(place.z, z, h, place.h)];
+    const found = [];
+    for (let b = b0; b < b1; b += 1) for (let a = a0; a < a1; a += 1) {
+      const [left, top] = [edge(place.x, x, w, place.w, a), edge(place.z, z, h, place.h, b)];
+      const path = `${place.name}/${by}/${a}-${b}.png`;
+      found.push({ path, one: tiles.get(path), at: [left, top, edge(place.x, x, w, place.w, a + 1) - left, edge(place.z, z, h, place.h, b + 1) - top] });
+    }
+    return found;
+  }
+
+  /** Draws what is in sight; `ratio` is how many pixels of the screen one of the page has. While `moving`, nothing is asked for that may not be needed; on the way to `goal`, another such view, what is needed there is. */
+  return function draw(pen, ratio, [w, h], { world, x, z, s }, moving, goal = null) {
+    if (goal?.s > FROM) for (const place of SURVEYS) if (place.world === world) for (const tile of inSight(place, levelFor(goal.s * ratio), goal, ratio, [w, h])) if (!tile.one) load(tile.path);
     if (s <= FROM) return;
     const size = s * ratio;
     const now = performance.now();
-    const fine = LEVELS.findLast((by) => by * size <= 1.4) ?? 1;
+    const fine = levelFor(size);
     const times = size > 1 && size < EXACT && size % 1 > 0.001 ? Math.ceil(size) : 0;
     const used = new Set();
     pen.setTransform(1, 0, 0, 1, 0, 0);
     for (const place of SURVEYS) {
       if (place.world !== world) continue;
-      /** The tiles of a level that are in sight, with where they go. */
-      const inSight = (by) => {
-        const side = TILE * by;
-        const edge = (start, middle, wide, end, i) => Math.round(((start + Math.min(end, i * side) - middle) * s + wide / 2) * ratio);
-        const range = (start, middle, wide, end) => [Math.max(0, Math.floor((middle - wide / 2 / s - start) / side)), Math.min(Math.ceil(end / side), Math.ceil((middle + wide / 2 / s - start) / side))];
-        const [[a0, a1], [b0, b1]] = [range(place.x, x, w, place.w), range(place.z, z, h, place.h)];
-        const found = [];
-        for (let b = b0; b < b1; b += 1) for (let a = a0; a < a1; a += 1) {
-          const [left, top] = [edge(place.x, x, w, place.w, a), edge(place.z, z, h, place.h, b)];
-          const path = `${place.name}/${by}/${a}-${b}.png`;
-          found.push({ path, one: tiles.get(path), at: [left, top, edge(place.x, x, w, place.w, a + 1) - left, edge(place.z, z, h, place.h, b + 1) - top] });
-        }
-        return found;
-      };
       const come = ({ one }) => (!one?.image ? 0 : still.matches ? 1 : Math.min(1, (now - one.since) / SHOWN));
-      const wanted = inSight(fine);
+      const seen = (by) => inSight(place, by, { x, z, s }, ratio, [w, h]);
+      const wanted = seen(fine);
       const whole = wanted.every((tile) => come(tile) === 1);
       // Until all of it is there, what there is of the others shows through, the coarsest first.
       for (const by of whole ? [fine] : [...LEVELS.filter((one) => one !== fine).toReversed(), fine]) {
-        for (const tile of by === fine ? wanted : inSight(by)) {
+        for (const tile of by === fine ? wanted : seen(by)) {
           if (!tile.one && (by === COARSE || (by === fine && !moving))) tile.one = load(tile.path);
           const shown = come(tile);
           if (!shown) continue;

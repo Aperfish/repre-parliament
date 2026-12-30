@@ -60,10 +60,13 @@ function prepare() {
   for (const name of ['machines.js', 'machine-form.js', 'machines.css', 'machine-form.css']) fetch(new URL(name, import.meta.url), { priority: 'low' }).then((res) => res.arrayBuffer()).catch(() => { /* then it is fetched over there */ });
   setTimeout(foresee, document.documentElement.classList.contains('arriving') ? 1600 : 200);
 }
+/** What is to be seen here, and where on the screen its middle is. */
+function note(more) { const box = map.getBoundingClientRect(); return JSON.stringify({ ...atlas.view(), middle: [box.left + box.width / 2, box.top + box.height / 2], at: Date.now(), ...more }); }
 /** Has the other page made ready out of sight, where the browser can: but never while one page turns into the other. */
 let rules = null;
 function foresee() {
   rules?.remove();
+  try { sessionStorage.setItem('repre-ahead', note()); } catch { /* it draws another part of the map ahead */ }
   rules = HTMLScriptElement.supports?.('speculationrules')
     ? el('script', { type: 'speculationrules', text: JSON.stringify({ prerender: [{ urls: [PAGE], eagerness: 'immediate' }] }) })
     : el('link', { rel: 'prefetch', href: PAGE });
@@ -88,7 +91,7 @@ section.addEventListener('click', (e) => {
   const link = e.target.closest('a');
   if (!atlas || !link) return;
   const ready = rules?.type === 'speculationrules' && link.hash && !(e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey);
-  try { sessionStorage.setItem('repre-view', JSON.stringify({ ...atlas.view(), group: link.dataset.group, at: Date.now(), ...(ready && { goal: link.hash }) })); } catch { return; /* it begins with its own */ }
+  try { sessionStorage.setItem('repre-view', note({ group: link.dataset.group, ...(ready && { goal: link.hash }) })); } catch { return; /* it begins with its own */ }
   if (!ready) return;
   e.preventDefault();
   document.documentElement.classList.add('going'); // as passage.js does for links

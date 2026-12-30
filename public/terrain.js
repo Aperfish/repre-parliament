@@ -23,20 +23,26 @@ export function snap(s) {
 }
 
 /** Somebody who draws patches: a worker, or where there cannot be one, the page in its pauses. */
-function hire(deliver) {
+function hire(take) {
   let order = null;
   let latest = [];
+  const deliver = (key, image) => { latest = latest.filter((job) => job.key !== key); take(key, image); };
   const alone = () => { order = createShop(deliver); order(latest); };
-  if (typeof OffscreenCanvas === 'function' && typeof Worker === 'function') {
+  const together = () => {
+    if (typeof OffscreenCanvas !== 'function' || typeof Worker !== 'function') { alone(); return; }
     try {
       const worker = new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' });
       let works = false;
       worker.onmessage = ({ data: { key, image } }) => { works = true; deliver(key, image); };
       worker.onerror = () => { if (!works) { worker.terminate(); alone(); } };
       order = (jobs) => worker.postMessage(jobs);
-    } catch { /* done here then */ }
-  }
-  if (!order) alone();
+      if (latest.length) order(latest);
+    } catch { alone(); }
+  };
+  if (document.prerendering) { // a worker would only begin when the page is opened, and then it is too late
+    order = createShop(deliver);
+    document.addEventListener('prerenderingchange', () => { order([]); together(); }, { once: true });
+  } else together();
   return (jobs) => { latest = jobs; order(jobs); };
 }
 
@@ -61,8 +67,11 @@ export function createTerrain(canvas, redraw) {
 
   return {
     pen,
-    /** `moving` says that the scale is just changing: then what is there is stretched as far as it goes. */
-    draw({ world, x, z, s }, [w, h], moving = false) {
+    /**
+     * `moving` says that the scale is just changing: then what is there is stretched as far as it goes. On the way to
+     * `goal`, another such view, only what is to be seen there is worth drawing.
+     */
+    draw({ world, x, z, s }, [w, h], moving = false, goal = null) {
       const ratio = ratioNow();
       if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
       pen.setTransform(1, 0, 0, 1, 0, 0);
@@ -71,15 +80,17 @@ export function createTerrain(canvas, redraw) {
       pen.imageSmoothingQuality = 'medium';
       layers = layers.filter((one) => one.world === world && one.ratio === ratio);
       const stretched = layers.length ? s / layers[0].s : 0;
-      if (!(moving && stretched > 0.55 && stretched < 1.9)) {
+      const end = goal && layers.length ? layerOf(world, squareFor(goal.s, ratio), goal.s, ratio) : null;
+      if (end) layers = [end, ...layers.filter((one) => one !== end)].slice(0, 3);
+      else if (!(moving && stretched > 0.55 && stretched < 1.9)) {
         const square = squareFor(s, ratio);
         // To begin with, all of it at once from the coarsest data that makes a picture of a reasonable size.
         const rough = !layers.length && SQUARES.findLast((q) => q >= square * 4 && PATCH * q * s * ratio < 1300);
         const now = [layerOf(world, square, s, ratio), ...(rough ? [layerOf(world, rough, s, ratio)] : [])];
         layers = [...now, ...layers.filter((one) => !now.includes(one))].slice(0, 3);
       }
-      /** The patches of a layer that are in sight, with where they go. */
-      const patches = (one) => {
+      /** The patches of a layer that are in sight, now or in another view, with where they go. */
+      const patches = (one, { x, z, s }) => {
         const side = PATCH * one.square; // blocks
         const last = Math.ceil(SIDE / side) - 1;
         const range = (middle, pixels) => [-1, 1].map((way) => Math.min(last, Math.max(0, Math.floor((middle + way * pixels / 2 / s + SIDE / 2) / side))));
@@ -95,13 +106,19 @@ export function createTerrain(canvas, redraw) {
         }
         return found;
       };
-      const all = layers.map(patches);
-      const missing = all[0].filter((one) => !one.image && !failed.has(one.key));
-      // What is there of the others shows through until the first is complete.
-      for (const some of missing.length ? all.toReversed() : [all[0]]) for (const { image, at } of some) if (image) pen.drawImage(image, ...at);
+      const now = { x, z, s };
+      const close = !end || Math.abs(Math.log2(s / end.s)) < 1.2; // or else there would be thousands of patches of it, or one
+      const all = layers.map((one) => (one === end && !close ? [] : patches(one, now)));
+      const lacking = (some) => some.filter((one) => !one.image && !failed.has(one.key));
+      const missing = lacking(end ? patches(end, goal) : all[0]);
+      // What is there of the others shows through until the first is complete. Stretched too far, it would only be a blur.
+      const blur = (one) => (end && one !== end ? Math.min(1, 2 / Math.max(s / one.s, one.s / s)) ** 1.5 : 1);
+      const under = end || missing.length ? all.map((some, i) => [some, blur(layers[i])]).toReversed() : [[all[0], 1]];
+      for (const [some, much] of under) { pen.globalAlpha = much; if (much > 0.04) for (const { image, at } of some) if (image) pen.drawImage(image, ...at); }
+      pen.globalAlpha = 1;
       // The rough one comes first, then the nearest to the middle.
       const far = ({ at }) => Math.hypot(at[0] + at[2] / 2 - canvas.width / 2, at[1] + at[3] / 2 - canvas.height / 2);
-      const first = all.length > 1 && !all.flat().some((one) => one.image) ? all[1] : [];
+      const first = !end && all.length > 1 && !all.flat().some((one) => one.image) ? all[1] : [];
       const jobs = [...first, ...missing.sort((a, b) => far(a) - far(b))].map(({ key, a, b, layer: { square, size } }) => ({ key, a, b, world, square, size, ratio }));
       const wish = jobs.map((job) => job.key).join();
       if (wish && wish !== asked) order(jobs);

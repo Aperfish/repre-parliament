@@ -11,7 +11,7 @@ const [FAR, NEAR] = [0.0026, 4]; // pixels per block
 const CLOSE = 46; // pins nearer to each other than this many pixels are drawn as one
 // A vertical neighbour also needs room for the stem and the diamond beneath the picture.
 const separation = (dx, dz) => Math.hypot(dx, dz * CLOSE / 66);
-const FLIGHT = 520;
+const [FLIGHT, LONGEST] = [440, 900]; // ms, the further in or out the longer
 const [AROUND, SOME, GROWTH] = [20_000, 3, 300]; // blocks that still count as close by, how many of a kind are shown, ms their lines take to grow
 const KEYS = {
   world: [[WATER[3], '海洋'], [COLORS.grass, '草地'], [COLORS.forest, '森林'], [COLORS.sand, '沙地'], [COLORS.mesa, '恶地'], [COLORS.snow, '积雪']],
@@ -24,10 +24,11 @@ const LATIN = { world: 'OVERWORLD', world_nether: 'NETHER', world_the_end: 'THE 
  * `all` are the machines and zones there are; which of them have pins is told by show(). `picture` gives what is on the
  * pin of one of them. A zone and the machines in it are one pin until they are far enough apart. With `hrefOf` the map is
  * only looked at: the page scrolls over it, and the pins are links. `room` are the pixels left free around the pins when
- * all are shown: left, top, right, bottom. `from` is what view() said on another map, to begin with.
+ * all are shown: left, top, right, bottom. `free` tells how much of each side lies under windows just now, and `windows`
+ * gives those, beside this one in the same box. `from` is what view() said on another map, to begin with.
  */
-const HOLD = 760; // ms a view taken over stays: until the one page has turned into the other
-export function createAtlas(root, { places, all, picture, onpick, hrefOf, room = ([w, h]) => (h < 540 ? [50, w < 500 ? 126 : 140, 100, 48] : [64, 148, 112, 116]), from = null }) {
+const HOLD = 940; // ms a view taken over stays: until the one page has turned into the other
+export function createAtlas(root, { places, all, picture, onpick, hrefOf, free = () => [0, 0, 0, 0], windows = () => [], room = ([w, h], under) => (h < 540 ? [50, w < 500 ? 126 : 140, 100, 48] : [64, 148, 100, 90]).map((v, i) => v + under[i]), from = null }) {
   root.dataset.arkTheme = 'endfield';
   root.dataset.arkDepth = 'maximal';
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -57,6 +58,8 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   let flight = 0;
   let rest;
   let scaling = false; // the scale is changing just now
+  let heading = null; // where the map is flying to
+  const halt = () => { cancelAnimationFrame(flight); heading = null; scaling = false; };
   const pins = new Map(); // by the ids they stand for
   const here = () => machines.filter((m) => m.place.world === world);
   const residents = () => all.filter((m) => m.place.world === world);
@@ -104,9 +107,18 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   }
   /** Where the switch between the worlds and the tools lie over the map. */
   let covers = null;
+  let sides = null;
+  const under = () => (sides ??= free(size()));
+  const measured = () => { covers = null; sides = null; }; // no more: it is to be done anew
   let lastScale = 0;
   function coveredBy() {
-    if (!covers) { const box = stage.getBoundingClientRect(); covers = [worlds, ...(hrefOf ? [] : [tools, measure, legend, north])].map((node) => node.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top]); }
+    if (!covers) {
+      const box = stage.getBoundingClientRect();
+      covers = [
+        ...[worlds, ...(hrefOf ? [] : [tools, measure, legend, north])].map((node) => node.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top]),
+        ...windows().map((node) => [node.offsetLeft, node.offsetTop, node.offsetLeft + node.offsetWidth, node.offsetTop + node.offsetHeight]), // where they belong, also while they move
+      ];
+    }
     return covers;
   }
   /** Of the name, measured once: it is asked for at every step of a movement. */
@@ -116,8 +128,8 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   function around(m) {
     const by = (list) => list.map((one) => ({ ...one, far: Math.round(Math.hypot(one.x - m.place.x, one.z - m.place.z)) })).filter((one) => one.far > 0 && one.far <= AROUND).sort((a, b) => a.far - b.far).slice(0, SOME);
     return [
-      ...by(residents().filter((o) => o !== m && o.zoneId !== m.id && m.zoneId !== o.id).map(({ id, name, place: { x, z } }) => ({ id, name, x, z }))),
-      ...by(places.filter((p) => p.world === world && p.kind === 'landmark').map(({ name, points: [[x, z]] }) => ({ name, x, z, landmark: true }))),
+      ...by(all.filter((o) => o !== m && o.place.world === m.place.world && o.zoneId !== m.id && m.zoneId !== o.id).map(({ id, name, place: { x, z } }) => ({ id, name, x, z }))),
+      ...by(places.filter((p) => p.world === m.place.world && p.kind === 'landmark').map(({ name, points: [[x, z]] }) => ({ name, x, z, landmark: true }))),
     ];
   }
   let growing = 0;
@@ -163,12 +175,15 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
       if (side >= 0 || chosen(g)) { taken.push(sides[left ? 1 : 0]); if (g.members.length === 1) plates.add(g.members[0].id); }
     }
     for (const [key, node] of pins) if (!used.has(key)) { node.remove(); pins.delete(key); }
-    const ratio = terrain.draw({ world, ...view }, [w, h], scaling);
-    survey(terrain.pen, ratio, [w, h], { world, ...view }, scaling);
+    const ratio = terrain.draw({ world, ...view }, [w, h], scaling, heading);
+    survey(terrain.pen, ratio, [w, h], { world, ...view }, scaling, heading);
     const shown = new Set(machines);
+    const [left, top, right, bottom] = under();
+    const edge = hrefOf ? 0 : RULER;
     drawChart(terrain.pen, ratio, [w, h], view, {
       places: places.filter((p) => p.world === world), others: residents().filter((m) => !shown.has(m)).map((m) => m.place),
       picked: here().find((m) => m.id === picked)?.place, rulers: !hrefOf, taken: [...taken, ...covered], near: surroundings(plates),
+      frame: [left + 6, top + 6, w - Math.max(right, edge) - 6, h - Math.max(bottom, edge) - 6],
     });
     if (!hrefOf && lastScale !== view.s) {
       lastScale = view.s;
@@ -185,17 +200,28 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   /* ---- Moving about ---- */
   function fly(to, jump = still.matches) {
     clearTimeout(rest);
-    cancelAnimationFrame(flight);
+    halt();
     const target = { ...to, s: snap(clamp(to.s)) };
-    if (jump || !view) { scaling = false; view = target; draw(); return; }
+    if (jump || !view) { view = target; draw(); return; }
+    heading = target;
     const from = view;
     const start = Math.max(performance.now(), held);
+    const steps = Math.log2(target.s / from.s);
+    const lasts = Math.min(LONGEST, FLIGHT + 70 * Math.abs(steps));
+    /** One movement towards the spot that is in the same place in both views, not a zoom and a shift at once. */
+    const between = (axis, s, e) => {
+      if (Math.abs(steps) < 0.02) return from[axis] + (target[axis] - from[axis]) * e;
+      const spot = (target[axis] * target.s - from[axis] * from.s) / (target.s - from.s);
+      return spot - (spot - from[axis]) * from.s / s;
+    };
     const tick = (now) => {
       if (now < start) { flight = requestAnimationFrame(tick); return; }
-      const t = Math.min(1, (now - start) / FLIGHT);
-      const e = 1 - (1 - t) ** 3;
-      view = t < 1 ? { x: from.x + (target.x - from.x) * e, z: from.z + (target.z - from.z) * e, s: from.s * (target.s / from.s) ** e } : target;
+      const t = Math.min(1, (now - start) / lasts);
+      const e = t < 0.5 ? 4 * t ** 3 : 1 - 4 * (1 - t) ** 3;
+      const s = from.s * (target.s / from.s) ** e;
+      view = t < 1 ? { x: between('x', s, e), z: between('z', s, e), s } : target;
       scaling = t < 1 && target.s !== from.s;
+      if (t === 1) heading = null;
       draw();
       if (t < 1) flight = requestAnimationFrame(tick);
     };
@@ -208,21 +234,34 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     const zs = (list.length ? list : [{ place: { x: 0, z: 0 } }]).map((m) => m.place.z);
     const [a, b, c, d] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     const least = list.length > 1 ? 40 : 6000; // blocks to be seen around a single one
-    const [left, top, right, bottom] = room([w, h]);
-    const s = clamp(Math.min((w - left - right) / Math.max(b - a, least), (h - top - bottom) / Math.max(d - c, least)));
-    fly({ x: (a + b) / 2 - (left - right) / 2 / s, z: (c + d) / 2 - (top - bottom) / 2 / s, s }, jump);
+    const [left, top, right, bottom] = room([w, h], under());
+    const s = clamp(Math.min(Math.max(90, w - left - right) / Math.max(b - a, least), Math.max(90, h - top - bottom) / Math.max(d - c, least)));
+    fly(about({ x: (a + b) / 2, z: (c + d) / 2 }, s), jump);
+  }
+  /** The view with this place in the middle of what is free. */
+  function about({ x, z }, s) {
+    const [left, top, right, bottom] = room(size(), under());
+    return { x: x - (left - right) / 2 / s, z: z - (top - bottom) / 2 / s, s };
+  }
+  /** Whether a place can be seen, beside the windows. */
+  function visible({ x, z }) {
+    const [w, h] = size();
+    const [left, top, right, bottom] = under();
+    const [px, py] = [(x - view.x) * view.s + w / 2, (z - view.z) * view.s + h / 2];
+    return px > left && py > top && px < w - right && py < h - bottom;
   }
   /** Without a point it is the chosen machine that stays where it is, if it is in sight, or else the middle. */
   function zoom(by, point, jump) {
     const [w, h] = size();
     const m = here().find((one) => one.id === picked);
-    const spot = m && [(m.place.x - view.x) * view.s + w / 2, (m.place.z - view.z) * view.s + h / 2];
-    const [px, py] = point ?? (spot && spot[0] > 0 && spot[1] > 0 && spot[0] < w && spot[1] < h ? spot : [w / 2, h / 2]);
+    const spot = m && visible(m.place) && [(m.place.x - view.x) * view.s + w / 2, (m.place.z - view.z) * view.s + h / 2];
+    const [left, top, right, bottom] = under();
+    const [px, py] = point ?? (spot || [(w + left - right) / 2, (h + top - bottom) / 2]);
     const [x, z] = [view.x + (px - w / 2) / view.s, view.z + (py - h / 2) / view.s]; // stays under the pointer
-    const about = (s) => ({ x: x - (px - w / 2) / s, z: z - (py - h / 2) / s, s });
-    if (!jump) { fly(about(snap(clamp(view.s * by)))); return; }
-    cancelAnimationFrame(flight);
-    view = about(clamp(view.s * by));
+    const stay = (s) => ({ x: x - (px - w / 2) / s, z: z - (py - h / 2) / s, s });
+    if (!jump) { fly(stay(snap(clamp(view.s * by)))); return; }
+    halt();
+    view = stay(clamp(view.s * by));
     scaling = true;
     draw();
     clearTimeout(rest);
@@ -254,7 +293,7 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
       stage.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
       spread = 0;
-      cancelAnimationFrame(flight);
+      halt();
       stage.classList.add('held');
     });
     stage.addEventListener('pointermove', (e) => {
@@ -288,8 +327,8 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
     });
   }
   if (!hrefOf) handle();
-  document.fonts?.ready.then(() => { for (const node of pins.values()) widths.delete(node); covers = null; draw(); }); // names are measured, and numbers written, with the real fonts
-  new ResizeObserver(() => { widths = new WeakMap(); covers = null; if (hrefOf && view) fit(undefined, true); else draw(); }).observe(stage);
+  document.fonts?.ready.then(() => { for (const node of pins.values()) widths.delete(node); measured(); draw(); }); // names are measured, and numbers written, with the real fonts
+  new ResizeObserver(() => { widths = new WeakMap(); measured(); if (hrefOf && view) fit(undefined, true); else draw(); }).observe(stage);
 
   /* ---- The three worlds ---- */
   function drawWorlds() {
@@ -303,6 +342,7 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   function visit(next) {
     if (next === world) { fit(); return; }
     world = next;
+    halt();
     view = null;
     covers = null;
     drawWorlds();
@@ -326,15 +366,18 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
   }
 
   return {
-    /** Gives these machines pins, the others only a dot. The view stays if they had them already, or if all are in sight. */
+    /** Gives these machines pins, the others only a dot. The view stays if they had them already, or if all are in sight and apart. */
     show(list, where = world) {
       const same = view && list.length === machines.length && list.every((m, i) => m === machines[i]);
       machines = list;
       if (where !== world) { visit(where); return; }
       drawWorlds();
       if (!here().length && list.length) { visit(Object.keys(WORLDS).map((k) => [list.filter((m) => m.place.world === k).length, k]).sort(([a], [b]) => b - a)[0][1]); return; }
-      const [w, h] = size();
-      if (!same && view && here().some((m) => Math.abs(m.place.x - view.x) * view.s > w / 2 || Math.abs(m.place.z - view.z) * view.s > h / 2)) fit(); else draw();
+      const some = here();
+      // What was looked for is brought close enough to tell one from the other.
+      const few = !hrefOf && some.length > 0 && list.length < all.length;
+      const heap = few && some.length > 1 && some.every(({ place }) => separation((place.x - some[0].place.x) * view?.s, (place.z - some[0].place.z) * view?.s) < CLOSE);
+      if (!same && view && (heap || some.some((m) => !visible(m.place)))) fit(few ? some : undefined); else draw();
       expand(group);
       group = null;
     },
@@ -352,23 +395,27 @@ export function createAtlas(root, { places, all, picture, onpick, hrefOf, room =
       const most = Math.max(400, 8 * Math.min(...near.map((o) => o.far)));
       const seen = near.filter((o) => o.far <= most).map(({ x, z }) => ({ place: { x, z } }));
       if (seen.length) { fit([m, ...seen]); return; }
-      const [w, h] = size();
-      const [x, y] = [(m.place.x - view.x) * view.s + w / 2, (m.place.z - view.z) * view.s + h / 2];
       const next = Math.min(...here().filter((o) => o !== m).map((o) => separation(o.place.x - m.place.x, o.place.z - m.place.z)).filter((d) => d * NEAR > CLOSE), Infinity);
       const s = Math.max(view.s, next < Infinity ? (CLOSE * 1.15) / next : 0);
-      if (s > view.s || x < 60 || y < 80 || x > w - 60 || y > h - 80) fly({ x: m.place.x, z: m.place.z, s }); else draw();
+      if (s > view.s || !visible(m.place)) fly(about(m.place, s)); else draw();
     },
     view: () => view && { world, ...view },
+    /** The machines closest to one, each with how `far` it is. */
+    near: (id) => around(all.find((one) => one.id === id)).filter((one) => !one.landmark),
+    /** To be called when a window has come, gone or changed its size. */
+    settle() { measured(); draw(); },
     /** The same as beginning with `from`, for a map that is already there. */
     take({ world: where, x, z, s, group }) {
       clearTimeout(rest);
-      scaling = false;
-      cancelAnimationFrame(flight);
-      world = where;
-      view = { x, z, s };
+      halt();
       held = performance.now() + HOLD;
-      drawWorlds();
-      draw();
+      const same = view && where === world && s === view.s && Math.hypot(x - view.x, z - view.z) * s < 0.5; // it was made ready with just this one
+      if (!same) {
+        world = where;
+        view = { x, z, s };
+        drawWorlds();
+        draw();
+      }
       expand(group);
     },
     dive,

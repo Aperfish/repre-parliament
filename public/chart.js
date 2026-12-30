@@ -73,9 +73,10 @@ function connect(pen, { from, to, reach }, px, py, frame, edges, taken) {
 /**
  * `others` are machines of this world that have no pin just now, `picked` is where the chosen one stands. `taken` are
  * the places already covered by pins; names that would lie under them are left out. `near` is { from, to, reach }: the
- * machine one looks at, what is close to it with how `far` that is, and how much of the lines to it is drawn.
+ * machine one looks at, what is close to it with how `far` that is, and how much of the lines to it is drawn. They end
+ * at the edges of `frame`: left, top, right, bottom.
  */
-export function drawChart(pen, ratio, [w, h], { x, z, s }, { places, others, picked, rulers, taken, near }) {
+export function drawChart(pen, ratio, [w, h], { x, z, s }, { places, others, picked, rulers, taken, near, frame }) {
   const px = (v) => (v - x) * s + w / 2;
   const py = (v) => (v - z) * s + h / 2;
   const sharp = (v) => Math.round(v * ratio) / ratio + 0.5 / ratio;
@@ -127,7 +128,7 @@ export function drawChart(pen, ratio, [w, h], { x, z, s }, { places, others, pic
   pen.strokeStyle = '#f4f3ea';
   pen.lineWidth = 1.5;
   for (const m of others) { const [a, b] = [Math.round(px(m.x)), Math.round(py(m.z))]; pen.fillRect(a - 3, b - 3, 6, 6); pen.strokeRect(a - 3, b - 3, 6, 6); }
-  const words = near ? connect(pen, near, px, py, [6, 6, right - 6, bottom - 6], rulers, taken) : [];
+  const words = near ? connect(pen, near, px, py, frame, rulers, taken) : [];
   pen.textAlign = 'left';
   pen.textBaseline = 'middle';
   const free = (box) => box[0] >= 0 && box[1] >= 0 && box[2] <= right && box[3] <= bottom && !taken.some((r) => hits(r, box));

@@ -50,22 +50,25 @@
   <div class="tray"><div id="account" hidden></div></div>
 </header>
 
-<main>
-  <section class="finder" aria-labelledby="works-title">
-    <div class="finder-head">
+<main id="room">
+  <section class="dock" id="dock" aria-labelledby="works-title">
+    <header class="dock-head">
       <h1 id="works-title">机器点位</h1>
-      <button type="button" class="btn" id="add">登记一台机器</button>
+      <button type="button" class="btn" id="add">登记机器</button>
+      <button type="button" class="fold" id="fold" aria-label="收起清单" title="收起清单"></button>
+    </header>
+    <input class="seek" id="seek" type="search" aria-label="想要什么？" placeholder="想要什么？沙子、火药，或者机器名" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <div class="dock-body" id="dock-body">
+      <div class="goods" id="goods" role="group" aria-label="按产出挑选"></div>
+      <p class="found" id="tally" role="status"></p>
+      <ol class="machines" id="list"></ol>
+      <section class="mine" id="mine" aria-labelledby="mine-title" hidden></section>
+      <p class="footing" id="footing"></p>
     </div>
-    <label class="seek"><span>想要什么？</span><input id="seek" type="search" placeholder="沙子、火药，或者机器名" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label>
-    <div class="goods" id="goods" role="group" aria-label="按产出挑选"></div>
   </section>
+  <button type="button" class="fold unfold" id="unfold" aria-label="展开清单" title="展开清单"></button>
   <section class="atlas" id="atlas" aria-label="机器位置图"></section>
-  <section class="shelf" aria-label="机器列表">
-    <p class="found" id="tally" role="status"></p>
-    <ol class="machines" id="list"></ol>
-    <section class="mine" id="mine" aria-labelledby="mine-title" hidden></section>
-    <p class="footing" id="footing"></p>
-  </section>
+  <aside class="card" id="card" aria-label="选中的机器" hidden><div class="card-in" id="card-in"><i class="plate"></i><header class="card-head" id="card-head"></header><div class="card-body" id="card-body"></div></div><i class="edge"></i></aside>
 </main>
 <dialog class="form-dialog" id="dialog" aria-labelledby="form-title"></dialog>
 <div class="said" id="said" role="status" hidden></div>

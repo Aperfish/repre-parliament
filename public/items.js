@@ -28,7 +28,7 @@ export const pictureOf = (id) => (id === 'petrified_oak_slab' ? 'oak_slab' : id.
 /** The picture, for beside a name: it says nothing by itself to a screen reader. */
 export function icon(name, size) {
   const img = document.createElement('img');
-  Object.assign(img, { className: 'item', alt: '', width: size, height: size, loading: 'lazy', decoding: 'async', src: new URL(`./img/items/${pictureOf(itemOf(name).id)}.png`, import.meta.url) });
+  Object.assign(img, { className: 'item', alt: '', width: size, height: size, loading: document.prerendering ? 'eager' : 'lazy', decoding: 'async', src: new URL(`./img/items/${pictureOf(itemOf(name).id)}.png`, import.meta.url) });
   return img;
 }
 

@@ -32,25 +32,66 @@
       const box = document.querySelector('.sites')?.getBoundingClientRect();
       root.classList.toggle('apart', Boolean(box) && (box.bottom < innerHeight * 0.25 || box.top > innerHeight * 0.75));
     };
-    /**
-     * Left alone, the browser changes the size of what is on both pages together with its place, and has to lay it out
-     * anew for every picture. The same way without that: the map keeps its middle, the title is scaled.
-     */
-    const smooth = () => {
+    const bar = () => document.querySelector('.bar').getBoundingClientRect().height;
+    /** The slanted left rim of the map on the home page, as a line that is `at` this far right where the frame begins and goes `per` pixel down. Null when it takes the whole width, as on small screens. */
+    const rimOf = ({ left, top, width, height }) => {
+      if (left < 1) return null;
+      const read = getComputedStyle(root);
+      const probe = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'blade' }));
+      probe.style.width = read.getPropertyValue('--lean');
+      const lean = probe.getBoundingClientRect().width;
+      probe.style.width = read.getPropertyValue('--cut');
+      const cut = probe.getBoundingClientRect().width;
+      probe.remove();
+      const high = height - cut - 6;
+      return { at: left + lean + (lean * (top + 0.4 * cut + 6 - bar())) / high, per: -lean / high };
+    };
+    /** Moves what is on both pages, without the browser changing sizes, for which it would have to paint every picture anew. */
+    const move = () => {
       const runs = [];
-      for (const own of document.getAnimations()) {
-        const { pseudoElement } = own.effect;
-        const [, name] = pseudoElement?.match(/^::view-transition-group\((atlas|title)\)$/) ?? [];
-        if (!name) continue;
-        const [{ transform, width, height, easing }] = own.effect.getKeyframes();
-        const { duration } = own.effect.getTiming();
-        own.cancel();
-        const there = getComputedStyle(root, pseudoElement);
+      const own = new Map(document.getAnimations().map((run) => [run.effect.pseudoElement?.match(/^::view-transition-group\((atlas|title)\)$/)?.[1], run]));
+      const run = (name, part, transform, { duration, easing }) => runs.push(root.animate({ transform }, { pseudoElement: `::view-transition-${part}(${name})`, duration, easing, fill: 'both' }));
+      const title = own.get('title');
+      if (title) {
+        const [{ transform, height, easing }] = title.effect.getKeyframes();
+        const { duration } = title.effect.getTiming();
+        title.cancel();
+        const there = getComputedStyle(root, '::view-transition-group(title)');
         const [from, to] = [new DOMMatrix(transform), new DOMMatrix(there.transform)];
-        const [w, h, wide, high] = [width ?? there.width, height ?? there.height, there.width, there.height].map(parseFloat);
-        const start = name === 'atlas' ? `translate(${from.e + (w - wide) / 2}px, ${from.f + (h - high) / 2}px)` : `translate(${from.e}px, ${from.f}px) scale(${h / high})`;
-        runs.push(root.animate({ transform: [start, `translate(${to.e}px, ${to.f}px)${name === 'title' ? ' scale(1)' : ''}`] }, { pseudoElement, duration, easing, fill: 'both' }));
+        run('title', 'group', [`translate(${from.e}px, ${from.f}px) scale(${parseFloat(height ?? there.height) / parseFloat(there.height)})`, `translate(${to.e}px, ${to.f}px) scale(1)`], { duration, easing });
       }
+      const home = location.pathname === HOME;
+      const timing = { duration: parseFloat(getComputedStyle(root).getPropertyValue('--turn')) * 1000, easing: getComputedStyle(root).getPropertyValue('--glide') };
+      // Where the map lies on the home page: seen there just now, or on this page.
+      let small = null;
+      const atlas = own.get('atlas');
+      if (atlas) {
+        const [{ transform, width, height }] = atlas.effect.getKeyframes();
+        atlas.cancel(); // or it would tell where the map comes from
+        const there = getComputedStyle(root, '::view-transition-group(atlas)');
+        const { e, f } = new DOMMatrix(home ? there.transform : transform);
+        small = { left: e, top: f, width: parseFloat(home ? there.width : width ?? there.width), height: parseFloat(home ? there.height : height ?? there.height) };
+      }
+      const [wide, high, top] = [root.clientWidth, innerHeight - bar(), bar()];
+      const rim = small ? rimOf(small) : { at: wide + wide * 0.08, per: -0.12 };
+      root.style.setProperty('--frame-h', `${high}px`);
+      root.style.setProperty('--small-x', `${small?.left ?? 0}px`);
+      root.style.setProperty('--small-y', `${(small?.top ?? 0) - top}px`);
+      const { at, per } = rim ?? { at: 0, per: 0 };
+      root.style.setProperty('--frame-w', `${wide + Math.ceil(-per * high) + 2}px`);
+      root.classList.add('unrolling');
+      const lean = `skewX(${Math.atan(per)}rad)`;
+      const back = `skewX(${-Math.atan(per)}rad)`;
+      const way = (list) => (home ? list.toReversed() : list);
+      run('atlas', 'group', way([`translate(0px, ${top}px) translateX(${at}px) ${lean}`, `translate(0px, ${top}px) translateX(0px) ${lean}`]), timing);
+      run('atlas', 'image-pair', way([`${back} translateX(${-at}px)`, `${back} translateX(0px)`]), timing);
+      run('blade', 'group', way([`translate(0px, ${top}px) translateX(${at - 5}px) ${lean}`, `translate(0px, ${top}px) translateX(-14px) ${lean}`]), timing);
+      if (!rim) root.style.setProperty('--blade', 0);
+      // The new page has never been painted. That takes a moment, in which the movement would run on unseen: it begins
+      // again after that. To hold it instead would have everything painted twice.
+      const all = document.getAnimations().filter((one) => one.effect.pseudoElement?.startsWith('::view-transition'));
+      const frames = (n) => requestAnimationFrame(() => { if (n) frames(n - 1); else for (const one of all) if (one.playState === 'running' && one.currentTime < 300) one.currentTime = 0; });
+      frames(2);
       return runs;
     };
     addEventListener('pageswap', look);
@@ -58,12 +99,11 @@
       if (!viewTransition) return;
       look();
       arrive();
-      root.style.setProperty('--wide', `${root.clientWidth}px`);
       const blade = document.createElement('i');
       blade.className = 'blade';
       document.body.append(blade);
-      const runs = viewTransition.ready.then(smooth, () => []); // or there is none after all
-      viewTransition.finished.finally(async () => { blade.remove(); for (const run of await runs) run.cancel(); });
+      const runs = viewTransition.ready.then(move, () => []); // or there is none after all
+      viewTransition.finished.finally(async () => { blade.remove(); for (const run of await runs) run.cancel(); root.classList.remove('unrolling'); root.style.removeProperty('--blade'); });
     });
   }
   const open = () => {
