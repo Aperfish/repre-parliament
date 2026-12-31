@@ -1,23 +1,24 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-ark-theme="ark" data-ark-depth="moderate">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#061016">
-<title>议席管理台</title>
+<meta name="theme-color" content="#080a0b">
+<title>众议院管理台</title>
 <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/fonts/fonts.css">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/console/console.css">
-<link rel="stylesheet" href="/console/claims.css">
+<link rel="stylesheet" href="/console/home.css">
+<link rel="stylesheet" href="/console/views.css">
 <link rel="stylesheet" href="/machine-form.css">
-<link rel="stylesheet" href="/console/machines.css">
 <script type="module" src="/console/console.js"></script>
 </head>
 <body>
 <section id="gate" class="gate" hidden>
-  <h1>议席管理台</h1>
+  <img src="/img/millennium-mark-outline.svg" alt="" width="74" height="50">
+  <h1>众议院管理台</h1>
   <form id="login">
     <input type="text" name="username" value="admin" autocomplete="username" hidden>
     <label>管理密码或协管密码<input type="password" name="password" autocomplete="current-password" required></label>
@@ -31,48 +32,39 @@
 </section>
 
 <div id="desk" hidden>
-  <header class="top">
-    <h1>议席管理台<small id="me" hidden></small></h1>
-    <nav>
-      <a class="btn" href="/" target="_blank" rel="noopener">查看众议院</a>
-      <button type="button" class="btn" id="open-settings">排布与文字</button>
-      <button type="button" class="btn" id="open-backup">导出与导入</button>
-      <button type="button" class="btn" id="open-helpers" hidden>协管密码</button>
-      <button type="button" class="btn" id="open-password" hidden>修改密码</button>
-      <button type="button" class="btn" id="logout">退出</button>
+  <header class="bar">
+    <a class="brand" href="#home" aria-label="管理台总览">
+      <img src="/img/millennium-mark-outline.svg" alt="" width="46" height="30"><span>管理台</span>
+    </a>
+    <nav class="tabs" id="tabs" aria-label="管理台板块">
+      <a href="#home">总览</a>
+      <a href="#review">审核<b hidden></b></a>
+      <a href="#members">成员</a>
+      <a href="#machines">机器</a>
+      <a href="#notices">公告</a>
+      <a href="#names">改名<b hidden></b></a>
+      <a href="#settings">设置</a>
     </nav>
+    <div class="tray">
+      <button type="button" class="seek" id="open-finder" aria-keyshortcuts="Control+K Meta+K"><span>搜索</span><kbd>Ctrl K</kbd></button>
+      <a class="quiet" href="/" target="_blank" rel="noopener">看网站</a>
+      <span id="me" hidden></span>
+      <button type="button" class="quiet" id="logout">退出</button>
+    </div>
   </header>
-
-  <section class="claims" id="claims" aria-label="认领申请" hidden></section>
-
-  <section class="intake">
-    <form id="add">
-      <h2>添加成员</h2>
-      <label>玩家 ID<textarea name="names" rows="4" placeholder="一行一个，可以一次粘贴多个" autocapitalize="off" spellcheck="false" required></textarea></label>
-      <div class="row">
-        <label class="grow">派系<select name="factionId"></select></label>
-        <button class="btn primary">添加</button>
-      </div>
-    </form>
-    <figure><svg id="preview" role="img" aria-label="议席预览"></svg><figcaption id="tally"></figcaption></figure>
-  </section>
-
-  <section class="names notices" id="notices"></section>
-
-  <section class="names works-desk" id="machines"></section>
-
-  <section class="names" id="names"></section>
-
-  <section class="board-head">
-    <h2>派系与成员</h2>
-    <p><span class="by-mouse">拖动成员可以换席位或换派系，越靠上越靠左。</span><span class="by-touch">点“编辑”可以换席位或换派系，越靠上越靠左。</span></p>
-    <input id="filter" type="search" placeholder="筛选 ID" aria-label="筛选 ID" autocomplete="off" spellcheck="false">
-    <button type="button" class="btn" id="new-faction">新增派系</button>
-  </section>
-  <section class="board" id="board"></section>
+  <main id="views">
+    <section class="view home" data-view="home" aria-label="总览"></section>
+    <section class="view" data-view="review" aria-label="审核" hidden></section>
+    <section class="view" data-view="members" aria-label="成员" hidden></section>
+    <section class="view" data-view="machines" aria-label="机器" hidden></section>
+    <section class="view" data-view="notices" aria-label="公告" hidden></section>
+    <section class="view" data-view="names" aria-label="改名" hidden></section>
+    <section class="view" data-view="settings" aria-label="设置" hidden></section>
+  </main>
 </div>
 
 <dialog id="dialog"></dialog>
-<div id="toast" role="status" hidden></div>
+<dialog id="finder" aria-label="搜索和操作"></dialog>
+<div id="toast" role="status" popover="manual"></div>
 </body>
 </html>

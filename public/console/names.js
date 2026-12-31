@@ -1,5 +1,7 @@
-// Renames: the strip above the board, and the UUID and former-name fields in a member's dialog.
+// Renames: their section, and the UUID and former-name fields in a member's dialog.
 import { el } from '../common.js';
+import { desk, request } from './desk.js';
+import { attempt, toast, viewHead } from './ui.js';
 
 const POLL_MS = 1500;
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -8,18 +10,19 @@ const time = (ms) => new Date(ms).toLocaleTimeString('zh-CN', { hour: '2-digit',
 const link = (text) => el('a.btn', { target: '_blank', rel: 'noopener', text });
 export const nameMc = (uuid, name) => (uuid ? `https://namemc.com/profile/${uuid}` : `https://namemc.com/search?q=${encodeURIComponent(name)}`);
 
-export function setupNames({ request, attempt, toast, getState, editMember }) {
+export function setupNames({ box, editMember, onchange }) {
   const status = el('p', { role: 'status' });
-  const button = el('button.btn', { type: 'button', text: '检查改名', onclick: () => begin() });
-  const rows = el('dl');
-  document.getElementById('names').append(el('div.names-head', {}, el('h2', { text: '玩家改名' }), status, button), rows);
+  const button = el('button.btn.primary', { type: 'button', text: '现在检查', 'data-key': 'check-names', onclick: () => begin() });
+  const rows = el('dl.names');
+  const empty = el('p.vacant', { text: '没有要处理的，最近也没有人改名。' });
+  box.append(viewHead('玩家改名', status, button), rows, empty);
 
   let running = null;
   let report;
   let timer = null;
   let asked = 0; // when the button was pressed; 0 when the server started the check itself
 
-  const seats = () => new Map(getState().factions.flatMap((faction) => faction.members.map((member) => [member.id, { member, faction }])));
+  const seats = () => new Map(desk.state.factions.flatMap((faction) => faction.members.map((member) => [member.id, { member, faction }])));
   const chip = ({ member, faction }, text = member.name) => el('button.quiet', { type: 'button', text, 'aria-label': `编辑 ${member.name}`, onclick: () => editMember(member, faction) });
 
   const summary = () => {
@@ -31,14 +34,16 @@ export function setupNames({ request, attempt, toast, getState, editMember }) {
     return `${when}${why}，还差 ${report.failed.length} 人，${report.retryAt ? `${time(report.retryAt)} 后自动继续。` : '明天再查。'}`;
   };
 
+  /** Entries that were dealt with since the check are left out. */
+  const conflictsIn = (all) => (report?.conflicts ?? []).map((c) => ({ ...c, seat: all.get(c.id), holder: all.get(c.holderId) }))
+    .filter((c) => c.seat?.member.name === c.from && c.holder && same(c.holder.member.name, c.to));
+
   function draw() {
     button.disabled = Boolean(running);
     status.textContent = summary();
     const all = seats();
     const byUuid = (uuids = []) => [...all.values()].filter((s) => uuids.includes(s.member.uuid));
-    // Entries that were dealt with since the check are no longer shown.
-    const conflicts = (report?.conflicts ?? []).map((c) => ({ ...c, seat: all.get(c.id), holder: all.get(c.holderId) }))
-      .filter((c) => c.seat?.member.name === c.from && c.holder && same(c.holder.member.name, c.to));
+    const conflicts = conflictsIn(all);
     const groups = [
       ['需要处理', conflicts.map((c) => el('span.names-conflict', {}, chip(c.seat), ` 现在叫 ${c.to}，但名单里已有 `, chip(c.holder),
         c.holder.member.uuid === c.seat.member.uuid ? '，两席是同一个账号，请删掉一席。' : '，请核对后改掉其中一个。'))],
@@ -48,6 +53,8 @@ export function setupNames({ request, attempt, toast, getState, editMember }) {
       ['没有 UUID，无法跟踪', [...all.values()].filter((s) => !s.member.uuid).map((s) => chip(s))],
     ].filter(([, items]) => items.length);
     rows.replaceChildren(...groups.flatMap(([label, items]) => [el(label === '需要处理' ? 'dt.urgent' : 'dt', { text: label }), el('dd', {}, ...items)]));
+    empty.hidden = groups.length > 0 || Boolean(running);
+    onchange();
   }
 
   async function follow(first) {
@@ -76,55 +83,56 @@ export function setupNames({ request, attempt, toast, getState, editMember }) {
   }
 
   return {
-    render() {
-      draw();
-      if (report === undefined) { report = null; follow(); }
-    },
+    render: draw,
+    begin,
+    /** Asks once how things stand; from then on only while a check is running. */
+    watch() { if (report === undefined) { report = null; follow(); } },
+    overview: () => ({ running: Boolean(running), text: summary(), urgent: conflictsIn(seats()).length, recent: report?.renames?.[0] ?? null, untracked: [...seats().values()].filter((s) => !s.member.uuid).length }),
+  };
+}
 
-    /** Dialog parts for one member; `patch()` is what they add to the saved change. */
-    fields(member, uuid) {
-      const dropped = new Set();
-      const form = () => uuid.form;
-      const note = el('p.note', { hidden: true });
-      const check = link('在 NameMC 核对');
-      const refresh = () => {
-        const name = form().name.value.trim();
-        const id = uuid.value.replace(/-/g, '').trim().toLowerCase();
-        check.href = nameMc(id, name);
-        // The same rule the server applies when it saves.
-        note.hidden = !id || (member.uuid && member.uuid !== id) || same(name, member.name);
-        note.textContent = `保存后，“${member.name}”会记为曾用名。`;
-      };
-      const current = el('button.btn', { type: 'button', text: '按 UUID 查现在的 ID', onclick: async () => {
-        current.disabled = true;
-        const found = await attemptIn(note, () => request('GET', `names/profile?uuid=${encodeURIComponent(uuid.value.trim())}`));
-        current.disabled = false;
-        if (!found) return;
-        form().name.value = found.name;
-        uuid.value = found.uuid;
-        refresh();
-      } });
-      const former = (member.formerNames ?? []).map((name) => {
-        const toggle = el('button.quiet', { type: 'button', text: '删除', 'aria-label': `删除曾用名 ${name}`, onclick: () => {
-          const drop = !dropped.delete(name);
-          if (drop) dropped.add(name);
-          item.classList.toggle('dropped', drop);
-          toggle.textContent = drop ? '恢复' : '删除';
-          toggle.setAttribute('aria-label', `${toggle.textContent}曾用名 ${name}`);
-        } });
-        const item = el('li', {}, el('span', { text: name }), toggle);
-        return item;
-      });
-      return {
-        nodes: [
-          el('div.names-tools', {}, current, check), note,
-          former.length > 0 && el('div', {}, el('p', { text: '曾用名' }), el('ul.former', {}, ...former)),
-        ],
-        ready() { form().addEventListener('input', refresh); refresh(); },
-        refresh,
-        patch: () => (dropped.size ? { forgetNames: [...dropped] } : {}),
-      };
-    },
+/** Dialog parts for one member; `patch()` is what they add to the saved change. */
+export function nameFields(member, uuid) {
+  const dropped = new Set();
+  const form = () => uuid.form;
+  const note = el('p.note', { hidden: true });
+  const check = link('在 NameMC 核对');
+  const refresh = () => {
+    const name = form().name.value.trim();
+    const id = uuid.value.replace(/-/g, '').trim().toLowerCase();
+    check.href = nameMc(id, name);
+    // The same rule the server applies when it saves.
+    note.hidden = !id || (member.uuid && member.uuid !== id) || same(name, member.name);
+    note.textContent = `保存后，“${member.name}”会记为曾用名。`;
+  };
+  const current = el('button.btn', { type: 'button', text: '按 UUID 查现在的 ID', onclick: async () => {
+    current.disabled = true;
+    const found = await attemptIn(note, () => request('GET', `names/profile?uuid=${encodeURIComponent(uuid.value.trim())}`));
+    current.disabled = false;
+    if (!found) return;
+    form().name.value = found.name;
+    uuid.value = found.uuid;
+    refresh();
+  } });
+  const former = (member.formerNames ?? []).map((name) => {
+    const toggle = el('button.quiet', { type: 'button', text: '删除', 'aria-label': `删除曾用名 ${name}`, onclick: () => {
+      const drop = !dropped.delete(name);
+      if (drop) dropped.add(name);
+      item.classList.toggle('dropped', drop);
+      toggle.textContent = drop ? '恢复' : '删除';
+      toggle.setAttribute('aria-label', `${toggle.textContent}曾用名 ${name}`);
+    } });
+    const item = el('li', {}, el('span', { text: name }), toggle);
+    return item;
+  });
+  return {
+    nodes: [
+      el('div.names-tools', {}, current, check), note,
+      former.length > 0 && el('div', {}, el('p', { text: '曾用名' }), el('ul.former', {}, ...former)),
+    ],
+    ready() { form().addEventListener('input', refresh); refresh(); },
+    refresh,
+    patch: () => (dropped.size ? { forgetNames: [...dropped] } : {}),
   };
 }
 

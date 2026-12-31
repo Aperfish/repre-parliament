@@ -173,6 +173,8 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       return { added: people.map((p) => p.name), withoutIcon: people.filter((p) => !p.uuid).map((p) => p.name) };
     },
     'POST members/restore': async (req) => { store.restoreMember(await readJson(req)); },
+    'POST members/move': async (req) => { const { ids, factionId } = await readJson(req); return store.moveMembers(ids, factionId); },
+    'POST members/arrange': async (req) => { store.arrangeMembers((await readJson(req)).groups); },
     'PATCH members/:id': async (req, url, id) => { store.updateMember(id, await readJson(req)); },
     'DELETE members/:id': (req, url, id) => ({ removed: store.removeMember(id) }),
     'POST factions': async (req) => ({ id: store.addFaction(await readJson(req)) }),

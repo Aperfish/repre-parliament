@@ -99,6 +99,31 @@ test('adding, editing, moving, deleting and restoring members', async () => {
   assert.deepEqual([faction(r.body.state, 'seminar').members[0].name, faction(r.body.state, 'seminar').members[0].bio], ['Newbie_1', '<b>测试</b>']);
 });
 
+test('several members are moved at once, and the move can be undone', async () => {
+  const order = (state) => state.factions.map((f) => [f.id, names(f)]);
+  const { state } = (await api('GET', 'state')).body;
+  const [to, from, third] = state.factions.filter((f) => f.members.length > 2);
+  const ids = [from.members[2], from.members[0], third.members[1], to.members[0]].map((m) => m.id);
+  const done = await api('POST', 'members/move', { ids, factionId: to.id });
+  assert.equal(done.body.moved, 3, 'one of them was there already');
+  assert.deepEqual(names(faction(done.body.state, to.id)), [...names(to), from.members[2].name, from.members[0].name, third.members[1].name]);
+  assert.deepEqual(names(faction(done.body.state, from.id)), names(from).filter((n, i) => i !== 0 && i !== 2));
+  // Undone after someone was deleted and someone else was added: neither gets lost or comes back.
+  await api('DELETE', `members/${to.members[1].id}`);
+  await api('POST', 'members', { factionId: to.id, names: ['Late_Comer'] });
+  const undone = (await api('POST', 'members/arrange', { groups: done.body.before })).body.state;
+  assert.deepEqual(names(faction(undone, to.id)), [...names(to).filter((n, i) => i !== 1), 'Late_Comer']);
+  assert.deepEqual(names(faction(undone, from.id)), names(from));
+  for (const [path, body] of [['move', { ids: [], factionId: to.id }], ['move', { ids: ['nobody'], factionId: to.id }], ['move', { ids, factionId: 'nowhere' }], ['arrange', {}], ['arrange', { groups: [{ factionId: 'nowhere', ids }] }]]) {
+    assert.equal((await api('POST', `members/${path}`, body)).status, 422);
+  }
+  assert.deepEqual(order((await api('GET', 'state')).body.state), order(undone));
+  // As it was, for the tests that follow.
+  await api('DELETE', `members/${faction(undone, to.id).members.at(-1).id}`);
+  await api('POST', 'members/restore', { ...to.members[1], factionId: to.id, index: 1 });
+  assert.deepEqual(order((await api('GET', 'state')).body.state), order(state));
+});
+
 test('factions, logos and settings', async () => {
   let r = await api('POST', 'factions', { name: '新派系', color: '#dcda50' });
   const { id } = r.body;

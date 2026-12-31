@@ -1,21 +1,19 @@
-// Machines: what visitors sent in, what is registered, the zones many of them stand in, and the teleports (/phome) that
-// lead there.
-import { accountFace } from '../account-face.js';
+// Machines: what is registered, the zones many of them stand in, and the teleports (/phome) that lead there. What
+// visitors sent in is judged here too, and listed in review.js.
 import { el, emblem } from '../common.js';
 import { icon } from '../items.js';
 import { machineFields } from '../machine-form.js';
 import { WORLDS, mapUrl, placeOf, readPlace, written } from '../place.js';
+import { desk, request } from './desk.js';
+import { attempt, button, chip, closeDialog, field, openDialog, textarea, toast, viewHead, when } from './ui.js';
 
-const SHOWN = 8;
 const NEARBY = 48; // blocks within which two machines may be the same one
-const STATUS = { on: '', repair: '维修中', off: '已停用' };
+const STATUS = { on: '正常', repair: '维修中', off: '已停用' };
+const FILTERS = { on: ['正常', (m) => m.status === 'on'], repair: ['维修中', (m) => m.status === 'repair'], off: ['已停用', (m) => m.status === 'off'], empty: ['没填产出', (m) => !m.items.length] };
+const TABS = { list: '机器', zones: '区域', phomes: 'PHome' };
 
-export function setupMachines({ request, attempt, toast, openDialog, field, getState }) {
-  const box = document.getElementById('machines');
-  let all = false;
-  let phomesOpen = false;
-  const button = (kind, text, label, onclick) => el(`button.${kind}`, { type: 'button', text, 'aria-label': label, onclick });
-  const when = (at) => new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export function setupMachines({ box, go }) {
+  const getState = () => desk.state;
   const zoneOf = (m) => getState().zones.find((z) => z.id === m.zoneId);
   const phomeOf = (m) => getState().phomes.find((p) => p.id === (zoneOf(m) ?? m).phomeId);
   const crest = (z, size) => { const faction = getState().factions.find((f) => f.id === z.factionId); return faction ? el('span.blazon', { vars: { size: `${size}px`, of: faction.color } }, emblem(faction)) : icon('', size); };
@@ -27,7 +25,7 @@ export function setupMachines({ request, attempt, toast, openDialog, field, getS
   const add = (value = {}) => form('登记机器', value, { save: '登记', onsave: async (m) => { await request('POST', 'machines', m); toast(`已登记“${m.name}”`, { action: { label: '再登记一台', run: () => add({ zoneId: m.zoneId, phomeId: m.phomeId, builder: m.builder }) } }); } });
   const edit = (m) => form('编辑机器', m, {
     save: '保存', onsave: async (data) => { await request('PATCH', `machines/${m.id}`, data); toast('已保存'); },
-    extra: button('btn.danger', '删除', `删除 ${m.name}`, () => { document.getElementById('dialog').close(); remove(m); }),
+    extra: button('btn.danger', '删除', `删除 ${m.name}`, () => { closeDialog(); remove(m); }),
   });
   async function remove(m) {
     const done = await attempt(() => request('DELETE', `machines/${m.id}`));
@@ -56,8 +54,7 @@ export function setupMachines({ request, attempt, toast, openDialog, field, getS
   function editZone(zone) {
     const z = zone ?? { name: '', phomeId: '', factionId: '', guide: '' };
     const { phomes, factions } = getState();
-    const guide = el('textarea', { name: 'guide', rows: 3, maxlength: 600, placeholder: '例如：从南门进，左边是农场，右边是刷怪塔。' });
-    guide.value = z.guide;
+    const guide = textarea('guide', z.guide, 3, 600, '例如：从南门进，左边是农场，右边是刷怪塔。');
     const now = el('div.crest-now');
     const whose = el('select', { name: 'factionId', onchange: () => now.replaceChildren(crest({ factionId: whose.value }, 40)) }, el('option', { value: '', text: '不用徽标' }), ...factions.map((f) => el('option', { value: f.id, text: f.name, selected: f.id === z.factionId })));
     now.append(crest(z, 40));
@@ -72,7 +69,7 @@ export function setupMachines({ request, attempt, toast, openDialog, field, getS
       extra: zone && button('btn.danger', '删除', `删除区域 ${z.name}`, async () => {
         const done = await attempt(() => request('DELETE', `zones/${z.id}`));
         if (!done) return;
-        document.getElementById('dialog').close();
+        closeDialog();
         toast(`已删除区域“${z.name}”`, { action: { label: '撤销', run: () => attempt(() => request('POST', 'zones', done.removed)) } });
       }),
       onsave: async (f) => { await request(zone ? 'PATCH' : 'POST', zone ? `zones/${z.id}` : 'zones', Object.fromEntries(new FormData(f))); toast(zone ? '已保存' : `已新增区域“${f.name.value.trim()}”`); },
@@ -96,7 +93,7 @@ export function setupMachines({ request, attempt, toast, openDialog, field, getS
       extra: phome && button('btn.danger', '删除', `删除 PHome ${p.name}`, async () => {
         const done = await attempt(() => request('DELETE', `phomes/${p.id}`));
         if (!done) return;
-        document.getElementById('dialog').close();
+        closeDialog();
         toast(`已删除 PHome“${p.name}”`, { action: { label: '撤销', run: () => attempt(() => request('POST', 'phomes', done.removed)) } });
       }),
       onsave: async (f) => {
@@ -108,41 +105,72 @@ export function setupMachines({ request, attempt, toast, openDialog, field, getS
     });
   }
 
-  /* ---- The list ---- */
+  /* ---- The lists ---- */
   const where = (m) => {
     const phome = phomeOf(m);
     const place = placeOf(m, phome);
     const zone = zoneOf(m);
     return el('span.spot', {}, zone ? `${zone.name}里${m.place ? '' : '，没填坐标'}` : phome ? `/phome ${phome.name}` : '没有 PHome', place && (!zone || m.place) && el('a', { href: mapUrl(place), target: '_blank', rel: 'noopener', title: '在 3D 地图上看', text: `${WORLDS[place.world]} ${written(place)}` }));
   };
-  const about = (m, ...more) => [icon(m.items[0], 32), el('span.about', {}, el('strong', {}, m.name, STATUS[m.status] && el('em', { text: STATUS[m.status] })), el('small', { text: m.items.join('、') || '还没填产出' }), ...more), where(m)];
+  const about = (m, ...more) => [icon(m.items[0], 32), el('span.about', {}, el('strong', { text: m.name }), el('small', { text: m.items.join('、') || '还没填产出' }), ...more), where(m)];
+
+  async function setStatus(m, select) {
+    const done = await attempt(() => request('PATCH', `machines/${m.id}`, { status: select.value }));
+    if (done) toast(`“${m.name}”改为${STATUS[select.value]}`, { action: { label: '撤销', run: () => attempt(() => request('PATCH', `machines/${m.id}`, { status: m.status })) } });
+    else select.value = m.status;
+  }
+  const machineRow = (m) => el('li', { 'data-status': m.status }, ...about(m),
+    el('select.state', { 'aria-label': `${m.name} 的状态`, 'data-key': `status-${m.id}`, onchange: (e) => setStatus(m, e.currentTarget) }, ...Object.entries(STATUS).map(([key, name]) => el('option', { value: key, text: name, selected: key === m.status }))),
+    button('quiet', '编辑', `编辑 ${m.name}`, () => edit(m), `machine-${m.id}`));
+  const zoneRow = (z) => el('li', {}, crest(z, 32),
+    el('span.about', {}, el('strong', { text: z.name }), el('small', { text: `${getState().machines.filter((m) => m.zoneId === z.id).length} 台机器` })),
+    el('span.spot', { text: `/phome ${getState().phomes.find((p) => p.id === z.phomeId)?.name}` }),
+    button('quiet', '在这里登记机器', `在${z.name}登记机器`, () => add({ zoneId: z.id })), button('quiet', '编辑', `编辑区域 ${z.name}`, () => editZone(z), `zone-${z.id}`));
+  const phomeRow = (p) => el('li', {}, icon('远程传送', 32), el('span.about', {}, el('strong', { text: p.name }), el('small', { text: p.note || `${getState().machines.filter((m) => phomeOf(m)?.id === p.id).length} 台机器从这里过去` })),
+    el('span.spot', {}, el('a', { href: mapUrl(p.place), target: '_blank', rel: 'noopener', title: '在 3D 地图上看', text: `${WORLDS[p.place.world]} ${written(p.place)}` })), el('span'),
+    button('quiet', '编辑', `编辑 PHome ${p.name}`, () => editPhome(p), `phome-${p.id}`));
+
+  let tab = 'list';
+  let only = '';
+  const status = el('p');
+  const tabs = el('div.chips.sub', { role: 'group', 'aria-label': '看什么' });
+  const filters = el('div.chips', { role: 'group', 'aria-label': '只看一种状态' });
+  const search = el('input', { type: 'search', placeholder: '筛选机器、产出、地点或建造者', 'aria-label': '筛选机器', autocomplete: 'off', spellcheck: 'false', oninput: () => drawList() });
+  const list = el('ul.list.machines');
+  const none = el('p.vacant');
+  box.append(viewHead('机器点位', status, el('a.btn', { href: '/machines', target: '_blank', rel: 'noopener', text: '看机器页' }),
+    button('btn', '登记 PHome', '登记 PHome', () => editPhome(), 'new-phome'), button('btn', '新增区域', '新增区域', () => editZone(), 'new-zone'), button('btn.primary', '登记机器', '登记机器', () => add(), 'new-machine')),
+  el('div.tools', {}, tabs, search, filters), list, none);
+
+  function drawList() {
+    const { machines, zones, phomes } = getState();
+    const s = search.value.trim().toLowerCase();
+    const has = (...words) => words.some((word) => word?.toLowerCase().includes(s));
+    const rows = tab === 'zones' ? zones.filter((z) => has(z.name)).map(zoneRow) : tab === 'phomes' ? phomes.filter((p) => has(p.name, p.note)).map(phomeRow)
+      : machines.filter((m) => (!only || FILTERS[only][1](m)) && has(m.name, m.builder, zoneOf(m)?.name, phomeOf(m)?.name, ...m.items)).map(machineRow);
+    list.dataset.kind = tab;
+    list.replaceChildren(...rows);
+    list.hidden = !rows.length;
+    none.hidden = rows.length > 0;
+    none.textContent = s || only ? `没有符合条件的${TABS[tab]}。` : { list: '还没有登记机器。', zones: '还没有区域。一片地方有很多机器时，新增一个区域，它们可以共用 PHome。', phomes: '还没有登记 PHome。' }[tab];
+  }
 
   return {
-    render(requests) {
+    add, edit, editZone, editPhome, review, refuse, twin, about,
+    overview: () => Object.entries(FILTERS).filter(([key]) => key !== 'on').map(([key, [name, test]]) => ({ key, name, count: getState().machines.filter(test).length })).filter((f) => f.count),
+    /** `arg`: 'zones', 'phomes', or one of FILTERS. */
+    render(arg) {
       const { machines, zones, phomes } = getState();
-      const empty = machines.filter((m) => !m.items.length).length;
-      box.replaceChildren(...[
-        el('div.names-head', {}, el('h2', {}, '机器点位', requests.length > 0 && el('span.waiting', { text: `${requests.length} 条待审核` })),
-          el('p', {}, `公开在“机器”页，共 ${machines.length} 台。`, empty > 0 && `有 ${empty} 台没填产出，按物品搜不到。`),
-          el('a.btn', { href: '/machines', target: '_blank', rel: 'noopener', text: '查看' }), button('btn', '新增区域', '新增区域', () => editZone()), button('btn', '登记机器', '登记机器', () => add())),
-        requests.length > 0 && el('ul.asked', {}, ...requests.map((r) => {
-          const same = twin(r.machine);
-          return el('li', {}, ...about(r.machine, same && el('small.twin', { text: `可能和已登记的“${same.name}”是同一台` })),
-            el('span.sender', {}, accountFace(r, 26), el('span', {}, r.displayName, el('small', { text: when(r.at) }))),
-            el('span.verdict', {}, button('btn.primary', '查看并批准', `查看并批准 ${r.machine.name}`, () => review(r)), button('btn.danger', '拒绝', `拒绝 ${r.machine.name}`, () => refuse(r))));
-        })),
-        zones.length > 0 && el('ul.zones', {}, ...zones.map((z) => el('li', {}, crest(z, 32),
-          el('span.about', {}, el('strong', { text: z.name }), el('small', { text: `区域，${machines.filter((m) => m.zoneId === z.id).length} 台机器` })),
-          el('span.spot', {}, `/phome ${phomes.find((p) => p.id === z.phomeId)?.name}`),
-          button('quiet', '登记机器', `在${z.name}登记机器`, () => add({ zoneId: z.id })), button('quiet', '编辑', `编辑区域 ${z.name}`, () => editZone(z))))),
-        machines.length > 0 && el('ul', {}, ...(all ? machines : machines.slice(0, SHOWN)).map((m) => el('li', { 'data-status': m.status }, ...about(m),
-          button('quiet', '编辑', `编辑 ${m.name}`, () => edit(m)), button('quiet.danger', '删除', `删除 ${m.name}`, () => remove(m))))),
-        machines.length > SHOWN && el('button.quiet', { type: 'button', text: all ? '收起' : `显示全部 ${machines.length} 台`, onclick: () => { all = !all; this.render(requests); } }),
-        el('details', { open: phomesOpen, ontoggle: (e) => { phomesOpen = e.currentTarget.open; } },
-          el('summary', { text: `PHome 传送点 ${phomes.length} 个` }),
-          el('ul.phomes', {}, ...phomes.map((p) => el('li', {}, el('strong', { text: `/phome ${p.name}` }), el('span', { text: `${WORLDS[p.place.world]} ${written(p.place)}` }), el('small', { text: p.note }), button('quiet', '编辑', `编辑 PHome ${p.name}`, () => editPhome(p))))),
-          button('btn', '登记 PHome', '登记 PHome', () => editPhome())),
-      ].filter(Boolean));
+      tab = arg === 'zones' || arg === 'phomes' ? arg : 'list';
+      only = arg in FILTERS ? arg : '';
+      const empty = machines.filter(FILTERS.empty[1]).length;
+      status.textContent = `${machines.length} 台，公开在“机器”页。${empty ? `有 ${empty} 台没填产出，按物品搜不到。` : ''}`;
+      const counts = { list: machines.length, zones: zones.length, phomes: phomes.length };
+      const to = (path) => () => go(path, { replace: true });
+      tabs.replaceChildren(...Object.entries(TABS).map(([key, name]) => chip(name, counts[key], key === tab, to(key === 'list' ? 'machines' : `machines/${key}`), { 'data-key': `tab-${key}` })));
+      filters.hidden = tab !== 'list';
+      filters.replaceChildren(...Object.entries(FILTERS).map(([key, [name, test]]) => chip(name, machines.filter(test).length, key === only, to(key === only ? 'machines' : `machines/${key}`), { 'data-key': `only-${key}` })));
+      drawList();
     },
   };
 }

@@ -253,6 +253,25 @@ export function openStore(dir) {
         if (target !== m.faction_id) seat(m.faction_id, memberIds(m.faction_id));
       }
     }),
+    /** Puts several members at the end of one faction, in the order given; who is there already stays put. Returns how the
+     *  factions were arranged before, for arrangeMembers to undo it. */
+    moveMembers: (ids, factionId) => change(() => {
+      const target = requireFaction(factionId).id;
+      const chosen = [...new Set(Array.isArray(ids) ? ids : [])].map(requireMember);
+      if (!chosen.length) fail('请先选择成员');
+      const moving = chosen.filter((m) => m.faction_id !== target);
+      const before = [...new Set([target, ...moving.map((m) => m.faction_id)])].map((id) => ({ factionId: id, ids: memberIds(id) }));
+      seat(target, [...memberIds(target), ...moving.map((m) => m.id)]);
+      for (const { factionId: id } of before) seat(id, memberIds(id));
+      return { moved: moving.length, before };
+    }),
+    /** Members deleted since are left out, and those who came since go to the end. */
+    arrangeMembers: (groups) => change(() => {
+      const list = (Array.isArray(groups) ? groups : fail('请求格式不正确')).map((g) => ({ id: requireFaction(g?.factionId).id, ids: (Array.isArray(g.ids) ? g.ids : []).map(String) }));
+      const listed = new Set(list.flatMap((g) => g.ids));
+      const here = new Set(sql('SELECT id FROM members').all().map((m) => m.id));
+      for (const { id, ids } of list) seat(id, [...ids.filter((m) => here.has(m)), ...memberIds(id).filter((m) => !listed.has(m))]);
+    }),
     /** `current`: Map of UUID -> the name Mojang has now. Returns { renamed, blocked }, see planRenames. */
     renameMembers(current) {
       const plan = planRenames(sql('SELECT id, name, uuid FROM members ORDER BY position, rowid').all(), current);
