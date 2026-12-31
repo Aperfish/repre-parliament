@@ -107,6 +107,12 @@
 
 Cloudflare 会把 JS/CSS 的浏览器缓存改成 4 小时，所以页面里的脚本和样式地址都带内容版本号（`/v/<版本>/…`），发布后立即生效。
 
+## 访客 IP
+
+管理台按访客 IP 限制试密码（10 分钟 6 次）。域名走腾讯 EdgeOne，它用 `EO-Connecting-IP` 告诉源站访客的 IP，但不再公布自己的地址段，所以要靠密钥证明请求来自它：EdgeOne 控制台的规则引擎对 `tsl.asatorina.top` “修改 HTTP 回源请求头”，设置 `X-Tsl-Edge` 为密钥。反代认出密钥才采用这个 IP，否则按连接方的地址算。
+
+密钥只在服务器的 `/opt/1panel/www/conf.d/tsl.asatorina.top.conf` 里，仓库的 `deploy/tsl.asatorina.top.conf` 写作 `EDGE_SECRET`，重新安装这个文件时要替换。换密钥时两边一起改。
+
 ## 常用命令
 
 设置或重置管理密码：
