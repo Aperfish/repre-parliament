@@ -29,13 +29,12 @@ const MACHINE = {
   items: list('产出的中文物品名，最多 12 种'), phome: word('经过的 PHome'), zone: word('所在区域，填 null 移出'), place: PLACE,
   status: word('on 正常、repair 维修中、off 停用'), guide: word('使用说明，600 字内'), builder: word('建造者'),
 };
-const TAKES = {
+const BUILTIN_FIELDS = {
   'member.add': { faction: word('派系', true), names: list('玩家 ID，自动查 UUID', true) },
   'member.update': { member: word('成员', true), name: word('新 ID'), uuid: word('UUID'), title: word('职务，40 字内'), bio: word('简介，600 字内'), forget_names: list('要删除的曾用名') },
   'member.move': { members: list('成员', true), faction: word('移到的派系，排在最后', true) },
   'member.order': { faction: word('派系', true), members: list('按新顺序列出的成员，没列出的排在后面', true) },
   'member.remove': { members: list('成员', true) },
-  'faction.add': { name: word('名称', true), color: word('#RRGGBB', true), description: word('说明，400 字内') },
   'faction.update': { faction: word('派系', true), name: word('新名称'), color: word('#RRGGBB'), description: word('说明'), index: number('排在第几个，从 0 数') },
   'faction.remove': { faction: word('没有成员的派系', true) },
   'notice.add': { title: word('标题，80 字内', true), body: word('正文，2000 字内'), day: word('YYYY-MM-DD，默认今天'), link: word('网址') },
@@ -60,7 +59,6 @@ const TAKES = {
   'request.approve': { request: word('机器申请的 id', true), name: word('改名称'), ...MACHINE },
   'request.reject': { request: word('机器申请的 id', true), reason: word('给申请人看的理由') },
 };
-const explain = Object.entries(TAKES).map(([op, takes]) => `- ${op}：${Object.entries(takes).map(([name, { must, say }]) => `${name}${must ? '*' : ''}（${say}）`).join('，')}`).join('\n');
 
 const KINDS = {
   string: (v) => v === null || ['string', 'number'].includes(typeof v),
@@ -68,9 +66,9 @@ const KINDS = {
   list: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'),
   place: (v) => v === null || (typeof v === 'object' && !Array.isArray(v)),
 };
-function checkOperation(o) {
+function checkOperation(o, fields) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) fail('应该是一个对象');
-  const takes = Object.hasOwn(TAKES, o.op ?? '') ? TAKES[o.op] : fail(`没有叫“${o.op}”的操作`);
+  const takes = typeof o.op === 'string' && Object.hasOwn(fields, o.op) ? fields[o.op] : fail(`没有叫“${o.op}”的操作`);
   for (const [name, value] of Object.entries(o)) {
     if (name === 'op') continue;
     const field = Object.hasOwn(takes, name) ? takes[name] : fail(`没有“${name}”这一项，可以用：${Object.keys(takes).join('、')}`);
@@ -79,7 +77,7 @@ function checkOperation(o) {
   for (const [name, { must }] of Object.entries(takes)) if (must && (o[name] == null || o[name] === '' || o[name].length === 0)) fail(`缺少“${name}”`);
 }
 
-export function createAgent({ store, claims, requests, saveLogo, fetch }) {
+export function createAgent({ store, claims, requests, saveLogo, fetch, features }) {
   const previews = new Map(); // id -> { key, rows, lines, note, expires }
 
   /* ---- Finding what an agent means, by id or by name ---- */
@@ -120,7 +118,6 @@ export function createAgent({ store, claims, requests, saveLogo, fetch }) {
       store.arrangeMembers([{ factionId: id, ids: [...new Set(chosen.map((m) => m.id))] }]);
     },
     'member.remove': (o) => o.members.map((m) => member(m).id).forEach((id) => store.removeMember(id)),
-    'faction.add': (o) => store.addFaction(o),
     'faction.update': (o) => store.updateFaction(faction(o.faction).id, given(o, 'name', 'color', 'description', 'index')),
     'faction.remove': (o) => store.removeFaction(faction(o.faction).id),
     'notice.add': (o) => store.addNotice({ day: today(), ...given(o, 'title', 'body', 'day', 'link') }),
@@ -150,6 +147,14 @@ export function createAgent({ store, claims, requests, saveLogo, fetch }) {
     'request.approve': (o) => { const r = request(o.request); requests.approve(r.id, { ...r.machine, ...machineOf(o) }); },
     'request.reject': (o) => requests.reject(request(o.request).id, o.reason),
   };
+
+  const fields = { ...BUILTIN_FIELDS };
+  for (const [op, change] of features.changes) {
+    if (Object.hasOwn(fields, op) || Object.hasOwn(run, op)) throw new Error(`Duplicate operation: ${op}`);
+    fields[op] = change.fields;
+    run[op] = ({ op, ...args }) => change.apply(args);
+  }
+  const explain = Object.entries(fields).map(([op, takes]) => `- ${op}：${Object.entries(takes).map(([name, { must, say }]) => `${name}${must ? '*' : ''}（${say}）`).join('，')}`).join('\n');
 
   async function lookUp(operations) {
     const pending = claims.forConsole().pending;
@@ -259,12 +264,12 @@ export function createAgent({ store, claims, requests, saveLogo, fetch }) {
       description: `先试算一批改动，不写入。返回 preview_id 和逐条的前后对比。把对比给用户看，用户同意后再用 apply_changes 写入；30 分钟内有效。
 operations 按顺序执行，后面的可以用到前面新建的东西，任何一项出错就整批不做。一批最多 ${MAX_OPERATIONS} 项。带 * 的必填。派系、成员、机器、PHome、区域都可以填 id 或名称。修改类操作只写要改的项。
 ${explain}`,
-      input: object({ note: string('一句话说明这批改动要做什么，会记进操作记录'), operations: { type: 'array', minItems: 1, maxItems: MAX_OPERATIONS, items: { type: 'object', properties: { op: { type: 'string', enum: Object.keys(TAKES) } }, required: ['op'] } } }, ['note', 'operations']),
+      input: object({ note: string('一句话说明这批改动要做什么，会记进操作记录'), operations: { type: 'array', minItems: 1, maxItems: MAX_OPERATIONS, items: { type: 'object', properties: { op: { type: 'string', enum: Object.keys(fields) } }, required: ['op'] } } }, ['note', 'operations']),
       run: async ({ note, operations }, caller) => {
         const why = String(note ?? '').trim().slice(0, 200) || fail('请用 note 写一句话说明这批改动要做什么');
         if (!Array.isArray(operations) || !operations.length || operations.length > MAX_OPERATIONS) fail(`operations 应为 1 到 ${MAX_OPERATIONS} 项操作`);
         const at = (i, work) => { try { return work(); } catch (error) { throw error instanceof InputError ? new InputError(`第 ${i + 1} 项（${operations[i]?.op}）：${error.message.replace(/。$/, '')}。整批都没有做。`) : error; } };
-        operations.forEach((o, i) => at(i, () => checkOperation(o)));
+        operations.forEach((o, i) => at(i, () => checkOperation(o, fields)));
         const known = await lookUp(operations);
         const { rows, lines } = store.rehearse(() => operations.forEach((o, i) => at(i, () => run[o.op](o, { known }))));
         if (!rows.length) fail('这些操作不会改变任何内容，现在已经是这样了');
@@ -317,6 +322,10 @@ ${explain}`,
     },
   };
 
+  for (const [name, query] of features.queries) {
+    if (Object.hasOwn(tools, name)) throw new Error(`Duplicate tool: ${name}`);
+    tools[name] = { ...query, category: READ };
+  }
   const reads = (t) => t.category === READ || Boolean(t.readOnly);
 
   /* ---- The link with Halo ---- */

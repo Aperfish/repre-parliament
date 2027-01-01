@@ -91,9 +91,17 @@
 
 地址是 `https://tsl.asatorina.top/mcp`（`server/mcp.js`，Streamable HTTP，无会话）。站长和协管都在管理台“设置 → Agent 密钥”里给自己的 agent 建密钥，每人最多 10 把，只存哈希，每把可以选“可以写入”或“只查询和提方案”。建好后页面直接给出 Claude Code、Codex 和 JSON 配置。
 
-- 工具全部定义在 `server/agent.js`。修改分两步：`preview_changes` 试算后回滚，返回逐条对比；`apply_changes` 只写入预览过的那些行。预览 30 分钟有效，存在内存里，网站重启就作废。让用户看过再写入，靠的是工具说明和客户端的授权提示，程序无法强制。
+- `server/agent.js` 把内置工具和自动发现的功能合成一份清单，供本站 MCP 和 Halo 插件共用。修改分两步，`preview_changes` 试算后回滚，返回逐条对比，`apply_changes` 只写入预览过的那些行。预览 30 分钟有效，存在内存里，网站重启就作废。让用户看过再写入，靠的是工具说明和客户端的授权提示，程序无法强制。
 - agent 只能撤销自己那把密钥做的改动；不能改密码、管协管、导入数据，也不能开关“认领自动批准”。
 - 每把密钥每分钟最多 120 次请求。只实现以 `initialize` 开头的协议版本（到 2025-11-25）；2026-07-28 起的新版请求会得到普通的 400，同时支持两种的客户端会自动退回旧版。
+
+### 让新功能自动加入 MCP
+
+每个功能在 `server/` 下放一个 `*.feature.js`，默认导出一个定义。启动时 `features.js` 按文件名加载，重名或定义不合法会阻止启动。无需另改 MCP 清单。普通路由、管理台专属功能、前端页面和数据目录不参与发现。密码、密钥、导入和站长专属功能不要放进功能模块。
+
+- 查询参照 `feed.feature.js`。设置 `kind: 'query'`、工具名 `name`、标题 `title`、说明 `description` 和 `run`。可选的 `fields` 写成 `{ keyword: '搜索词' }`，自动生成可选字符串参数。处理函数接收只读方法 `{ state, listMachines, readFeed }` 和参数，返回对象。所有 Agent 密钥可用。只有指定 `publicGet: 'feed'` 才同时公开给未登录的访客，路径为 `GET /api/feed`。
+- 修改参照 `faction-add.feature.js`。使用 `kind: 'change'` 和 `对象.操作` 格式的名称。每个字段给出 `kind`（string、number、list、place）、说明 `say`，必填时加 `must: true`。操作自动进入 `preview_changes` 的选项、说明和参数检查，不生成直接写入工具。可选的 `consolePost: 'factions'` 让已登录的站长和协管通过 `POST /api/console/factions` 复用该处理函数。业务校验放在 store 中，两端都要经过。只允许同步执行可回滚的数据库修改，新表要在 `server/journal.js` 登记，禁止异步、网络和文件写入。
+- 运行 `npm test`。重新构建镜像并部署后，客户端下次请求 `tools/list` 就能看到新清单。已有连接若缓存了清单，刷新或重连即可。本站没有常驻推送连接。
 
 ### 可选：加进博客的 MCP
 

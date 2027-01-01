@@ -119,7 +119,17 @@ test('agents speak MCP with a key of their own', async () => {
   assert.equal((await net(`${site}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` }, body: '{' })).status, 400);
 
   const names = async (s) => (await mcp(s, 'tools/list')).body.result.tools.map((t) => t.name);
-  assert.equal((await names(secret)).length, 11);
+  const listed = (await mcp(reader, 'tools/list')).body.result.tools;
+  assert.equal(listed.find((t) => t.name === 'get_feed')?.annotations.readOnlyHint, true);
+  assert.ok(listed.find((t) => t.name === 'preview_changes').inputSchema.properties.operations.items.properties.op.enum.includes('faction.add'));
+  assert.match((await tool(reader, 'faction.add')).error, /没有这个工具/);
+  const { homeUrl, town } = app.store.state().settings;
+  for (const [key, about] of Object.entries({ updates: undefined, community: undefined, policies: homeUrl, town })) {
+    app.store.setFeed(key, { at: Date.now(), about, data: key === 'community' ? { posts: [] } : [] });
+  }
+  const feed = await net(`${site}/api/feed`);
+  assert.equal(feed.headers.get('cache-control'), 'public, max-age=120');
+  assert.deepEqual((await mcp(reader, 'tools/call', { name: 'get_feed' })).body.result.structuredContent, await feed.json());
   assert.deepEqual((await names(secret)).filter((n) => !['apply_changes', 'undo_change', 'set_logo'].includes(n)), await names(reader));
 
   const was = (await tool(secret, 'overview')).seats;
