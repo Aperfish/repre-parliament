@@ -2,6 +2,8 @@
 
 千年科技学院 | TSL分部的互动议会图。前台 `https://tsl.asatorina.top/`，管理台 `/console`。
 
+想一起改，看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 零依赖的 Node 24 应用，数据存 SQLite。席位排布移植自 parliamentarch（Wikimedia 议会图工具用的库，BSD-3，见 `LICENSE-parliamentarch.txt`）。
 
 ## 线上位置（tyvps）
@@ -155,19 +157,18 @@ Cloudflare 会把 JS/CSS 的浏览器缓存改成 4 小时，所以页面里的�
 
 这是主密码。给别人用的“协管密码”在管理台“设置”里建，每人一个，最多 10 个：能管日常内容，不能改密码、建密码和导入数据，收回后立刻登出。它们只存哈希，在 `parliament.db` 的 `helpers` 表，不进导出文件和 `backups/`。改主密码会让所有人重新登录，协管密码本身不变，站长的博客绑定和 agent 密钥失效。
 
-更新程序（在本目录运行，不碰线上数据）：
+更新线上（只有站长能做，在本目录运行）：
 
-    tar -czf - --exclude=./data --exclude=./test --exclude=./dev --exclude=./.git --exclude=./deploy . | ssh tyvps "tar -xzf - -C /opt/repre-parliament && cd /opt/repre-parliament && docker compose up -d --build"
+    npm run deploy
+    npm run deploy -- --yes
 
-本地运行与测试：
+第一条只列出从线上版本到 GitHub `main` 有哪些提交和文件，标出不是站长合并的提交，以及涉及权限和部署、要仔细看的文件。第二条先跑测试、备份数据库，再更新；新版本起不来会自动退回。要退回旧版本：`npm run deploy -- <提交号> --yes`。线上是哪个版本记在 `/opt/repre-parliament/REVISION`，备份在 `/opt/repre-parliament-backups`，留最近 10 份。
 
-    node server/set-password.js
-    node server/index.js
-    node --test
+服务器的登录方式只在站长的电脑上，GitHub 里没有任何密钥，所以合并不会自动上线。
 
-本地试登录（假博客，任何用户名都能登录）：
+本地预览和测试（带假数据和假博客，见 [CONTRIBUTING.md](CONTRIBUTING.md)）：
 
-    node dev/fake-blog.js 8104 http://localhost:8103
-    PORT=8103 PUBLIC_URL=http://localhost:8103 HALO_URL=http://localhost:8104 BLOG_URLS=http://localhost:8104 node server/index.js
+    npm run dev
+    npm test
 
 `server/seed.json` 只在数据库为空时写入，之后的增删都在管理台里做。
