@@ -38,7 +38,7 @@ export async function openKeys() {
       });
       back.addEventListener('blur', () => { asked = false; back.textContent = '收回'; });
       return el('li', {}, el('span', {}, el('strong', { text: k.mine ? k.name : `${k.holder ?? '站长'}（${k.name}）` }),
-        el('small', { text: `${k.write ? '可以写入' : '只查询和提方案'}，${day(k.createdAt)}建，${k.lastAt ? `最近使用 ${day(k.lastAt)}` : '还没用过'}` })), back);
+        el('small', { text: `${k.publish ? '可以写入和发布页面' : k.write ? '可以写入' : '只查询和提方案'}，${day(k.createdAt)}建，${k.lastAt ? `最近使用 ${day(k.lastAt)}` : '还没用过'}` })), back);
     }));
     list.hidden = !keys.length;
   };
@@ -47,12 +47,12 @@ export async function openKeys() {
     el('p.note', { text: 'Claude Code、Codex、Cursor 这类 agent 用它连接这个网站，帮你查询和批量修改。权限不会超过你自己：不能改密码，也不能导入数据。每次改动都在“记录”里，可以撤销。' }),
     list,
     field('给哪个 agent 用', el('input', { name: 'name', maxlength: 24, required: true, autocomplete: 'off', placeholder: '例如：Claude Code' })),
-    field('能做什么', el('select', { name: 'write' }, el('option', { value: '1', text: '可以写入，写入前会先给你看对比' }), el('option', { value: '', text: '只查询和提方案，不能写入' }))),
+    field('能做什么', el('select', { name: 'level' }, el('option', { value: 'write', text: '可以写入，写入前会先给你看对比' }), el('option', { value: 'read', text: '只查询和提方案，不能写入' }), answer.mayPublish && el('option', { value: 'publish', text: '可以写入，还能发布独立页面' }))),
   ], {
     save: '新建',
     onsave: async (f) => {
       const name = f.elements.name.value.trim();
-      const { secret } = await request('POST', 'keys', { name, write: f.elements.write.value === '1' });
+      const { secret } = await request('POST', 'keys', { name, write: f.elements.level.value !== 'read', publish: f.elements.level.value === 'publish' });
       setTimeout(() => showKey(name, secret)); // after this dialog has closed
     },
   });

@@ -11,6 +11,7 @@ import { openEditors } from './editors.js';
 import { registerFeatures } from './features.js';
 import { createFeed } from './feed.js';
 import { createMcp } from './mcp.js';
+import { FRAME_CSP, openPages } from './pages.js';
 import { createNameTracker } from './names.js';
 import { createAvatars, lookupPlayers } from './players.js';
 import { InputError, fail } from './input.js';
@@ -83,7 +84,8 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const { body, etag } = load(path);
     const type = TYPES[extname(path)] ?? 'application/octet-stream';
     const lasting = path.includes(`${sep}fonts${sep}`) && path.endsWith('.woff2');
-    const common = { ETag: etag, 'Cache-Control': lasting ? 'public, max-age=31536000, immutable' : 'no-cache', ...headers };
+    // Open to all, so that the editors' pages, which have no origin, can use the site's own modules and fonts.
+    const common = { ETag: etag, 'Access-Control-Allow-Origin': '*', 'Cache-Control': lasting ? 'public, max-age=31536000, immutable' : 'no-cache', ...headers };
     if (unchanged(req, etag)) { res.writeHead(304, common); res.end(); return; }
     send(res, 200, body, { 'Content-Type': type, ...common });
   };
@@ -119,7 +121,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
   const withAvatars = (policy) => policy.replace("img-src 'self'", `img-src 'self' ${accounts.imageSources}`);
 
   /** A page with its data embedded, so it draws without a second request. */
-  const sendPage = (req, res, name, { title, description, state, policy = PAGE_CSP }) => {
+  const sendPage = (req, res, name, { title, description, state, policy = PAGE_CSP, status = 200 }) => {
     const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     const html = versioned(load(files.get(name)).body.toString('utf8'))
       .replaceAll('%TITLE%', () => esc(title)).replaceAll('%DESCRIPTION%', () => esc(description))
@@ -127,7 +129,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const etag = `"${createHash('sha1').update(html).digest('base64url')}"`;
     const headers = { ETag: etag, 'Cache-Control': 'no-cache', 'Content-Security-Policy': withAvatars(policy) };
     if (unchanged(req, etag)) { res.writeHead(304, headers); res.end(); return; }
-    send(res, 200, html, { 'Content-Type': TYPES['.html'], ...headers });
+    send(res, status, html, { 'Content-Type': TYPES['.html'], ...headers });
   };
 
   const sendHouse = async (req, res) => {
@@ -138,7 +140,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const { places } = await feed.read(['places'], 0); // never waits
     // The rest is told on their own page.
     const works = { ...list, machines: machines.map(({ guide, builder, ...machine }) => machine), places: (places ?? []).filter((p) => p.kind === 'landmark') };
-    return sendPage(req, res, '/index.html', { state: { ...state, works }, title: [title, subtitle].filter(Boolean).join(' - '), description: `${subtitle || title}，共 ${seats} 席。点击席位查看成员的官网档案。` });
+    return sendPage(req, res, '/index.html', { state: { ...state, works, pages: pages.listed() }, title: [title, subtitle].filter(Boolean).join(' - '), description: `${subtitle || title}，共 ${seats} 席。点击席位查看成员的官网档案。` });
   };
   const sendMachines = async (req, res) => {
     const { settings: { title, subtitle, homeUrl, town }, factions } = store.state();
@@ -150,6 +152,24 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     return sendPage(req, res, '/machines.html', {
       state: { settings: { homeUrl, town }, ...list, factions: emblems, places: places ?? [] }, policy: `${PAGE_CSP}; frame-src ${MAP}`,
       title: ['机器点位', subtitle || title].join(' - '), description: `${list.machines.length} 台机器在哪、产什么、怎么去。复制指令就能传送过去。`,
+    });
+  };
+
+  /** An editor's page: ours around it at /p/<id>, itself in a frame at /p/<id>/frame. See pages.js. */
+  const sendEditorPage = (req, res, url, id, framed) => {
+    const token = url.searchParams.get('draft') ?? '';
+    const page = pages.view(id, token);
+    if (framed) {
+      // Opened by itself it would be just as shut in, but nothing would say whose it is.
+      if (req.headers['sec-fetch-dest'] === 'document') { res.writeHead(302, { Location: `/p/${id}${token && `?draft=${encodeURIComponent(token)}`}`, 'Cache-Control': 'no-store' }); res.end(); return; }
+      if (!page) throw new HttpError(404, '页面不存在');
+      send(res, 200, versioned(pages.document(page)), { 'Content-Type': TYPES['.html'], 'Cache-Control': 'private, no-store', 'Content-Security-Policy': FRAME_CSP, 'X-Robots-Tag': 'noindex' });
+      return;
+    }
+    if (page?.draft) res.setHeader('X-Robots-Tag', 'noindex');
+    sendPage(req, res, '/page.html', {
+      status: page ? 200 : 404, title: page ? `${page.draft ? '预览：' : ''}${page.name} - 众议院` : '没有这个页面 - 众议院', description: page?.description ?? '',
+      state: page ? { name: page.name, draft: page.draft, frame: `/p/${id}/frame${token && `?draft=${encodeURIComponent(token)}`}` } : null,
     });
   };
 
@@ -167,7 +187,8 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
   };
 
   const features = registerFeatures({ store, feed });
-  const agent = createAgent({ features, store, claims: accounts.claims, requests: accounts.requests, saveLogo, fetch });
+  const pages = openPages(store);
+  const agent = createAgent({ features, pages, site: accountConfig.publicUrl && new URL(accountConfig.publicUrl).origin, store, claims: accounts.claims, requests: accounts.requests, saveLogo, fetch });
   const editors = openEditors(store);
   const mcp = createMcp({ agent, editors, http: { HttpError, send, sendJson, readBody } });
 
@@ -203,6 +224,13 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'POST machines': async (req) => ({ id: store.addMachine(await readJson(req)) }),
     'PATCH machines/:id': async (req, url, id) => { store.updateMachine(id, await readJson(req)); },
     'DELETE machines/:id': (req, url, id) => ({ removed: store.removeMachine(id) }),
+    'PATCH pages/:id': async (req, url, id, me) => {
+      const { online } = await readJson(req);
+      if (typeof online !== 'boolean') throw new HttpError(422, '未知的操作');
+      const work = () => pages.setOnline(id, online, me.owner);
+      if (me.owner) store.forOwner(work); else work();
+    },
+    'DELETE pages/:id': (req, url, id, me) => { pages.remove(id, me.owner); },
     'POST changes/undo': async (req, url, id, me) => {
       const { id: change } = await readJson(req);
       store.undoChange(change, (c) => { if (c.owner_only && !me.owner) fail('这条是整份导入，只有站长能撤销'); });
@@ -236,7 +264,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
   const consoleApi = async (req, res, url, path) => {
     if (!['GET', 'HEAD'].includes(req.method)) {
       const origin = req.headers.origin;
-      if (origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, '来源不受信任');
+      if (origin && URL.parse(origin)?.host !== req.headers.host) throw new HttpError(403, '来源不受信任');
     }
     if (req.method === 'GET' && path === 'session') {
       const account = accounts.signedIn(req);
@@ -281,10 +309,11 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
 
     if (path === 'helpers' || path.startsWith('helpers/')) {
       if (req.method === 'POST' && path === 'helpers') { const { name, password } = await readJson(req, 4096); await auth.addHelper(name, String(password ?? '').slice(0, 200)); }
+      else if (req.method === 'PATCH' && path !== 'helpers') editors.letPublish(path.slice('helpers/'.length), (await readJson(req, 4096)).publish === true);
       else if (req.method === 'DELETE' && path.endsWith('/account')) editors.unbind(path.slice('helpers/'.length, -'/account'.length));
       else if (req.method === 'DELETE' && path !== 'helpers') auth.removeHelper(path.slice('helpers/'.length));
       else if (req.method !== 'GET' || path !== 'helpers') throw new HttpError(404, '没有这个接口');
-      return sendJson(res, 200, { helpers: auth.listHelpers().map((h) => ({ ...h, account: editors.accountOf(h.id) })) });
+      return sendJson(res, 200, { helpers: auth.listHelpers().map((h) => ({ ...h, account: editors.accountOf(h.id), publish: editors.mayPublish(h.id) })) });
     }
 
     // How Halo's plugin shows that it is the one asking; see agentApi.
@@ -302,7 +331,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       if (req.method === 'POST' && path === 'keys') secret = editors.addKey(helperId, await readJson(req, 4096));
       else if (req.method === 'DELETE' && path !== 'keys') editors.removeKey(helperId, path.slice('keys/'.length));
       else if (req.method !== 'GET' || path !== 'keys') throw new HttpError(404, '没有这个接口');
-      return sendJson(res, 200, { ...(secret && { secret }), keys: editors.listKeys(helperId) });
+      return sendJson(res, 200, { ...(secret && { secret }), mayPublish: editors.mayPublish(helperId), keys: editors.listKeys(helperId) });
     }
     if (path === 'account') {
       if (req.method === 'DELETE') editors.unbind(helperId, token(req));
@@ -317,7 +346,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const handler = consoleRoutes[`${req.method} ${path}`] ?? (id && consoleRoutes[`${req.method} ${collection}/:id`]);
     if (!handler) throw new HttpError(404, '没有这个接口');
     const extra = await store.as({ via: 'console', by: me.name, ownerOnly: path === 'import' }, () => handler(req, url, id, me));
-    return sendJson(res, 200, { ...extra, me, state: accounts.mark(store.full()), claims: accounts.forConsole(), requests: accounts.machineRequests(), updatedAt: store.updatedAt() });
+    return sendJson(res, 200, { ...extra, me, state: accounts.mark(store.full()), claims: accounts.forConsole(), requests: accounts.machineRequests(), pages: pages.list(), updatedAt: store.updatedAt() });
   };
 
   /** For Halo's plugin, which reaches us over the containers' own network. The reverse proxy always says X-Real-IP. */
@@ -344,9 +373,12 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
 
     if (path === '/' || path === '/index.html') return sendHouse(req, res);
     if (path === '/machines' || path === '/machines/') return sendMachines(req, res);
+    const made = path.match(/^\/p\/([a-z0-9-]{2,40})(\/frame)?\/?$/);
+    if (made) return sendEditorPage(req, res, url, made[1], Boolean(made[2]));
     if (path === '/console' || path === '/console/') {
       return send(res, 200, versioned(load(files.get('/console/index.html')).body.toString('utf8')), {
         'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache', 'Content-Security-Policy': withAvatars(CONSOLE_CSP), 'X-Robots-Tag': 'noindex',
+        'Cross-Origin-Opener-Policy': 'same-origin', // whoever opened it in a new window has no hold on it
       });
     }
     const query = path.startsWith('/api/') && publicQueries.get(path.slice('/api/'.length));

@@ -2,7 +2,9 @@
 
 想改数据（成员、机器、公告）不用来这里：在 [管理台](https://tsl.asatorina.top/console) 里改，或者在“设置 → Agent 密钥（MCP）”建一把密钥，让你的 agent 改。
 
-想改界面、加功能，按下面做。可以全程交给 Claude Code、Codex 这类 agent，它们会自动读 [AGENTS.md](AGENTS.md)。
+想做一个单独的页面（交通地图、活动页、小工具）也不用来这里：请站长允许你发布页面，建一把“可以发布页面”的密钥，让 agent 做好给你预览，你点头就上线。
+
+想改现有的界面、后台，或者做要和网站其他部分连在一起的功能，按下面做。可以全程交给 Claude Code、Codex 这类 agent，它们会自动读 [AGENTS.md](AGENTS.md)。
 
 ## 准备
 

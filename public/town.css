@@ -48,6 +48,7 @@
 .foot nav { justify-self: end; display: flex; flex-wrap: wrap; gap: 0 28px; }
 .foot a { display: inline-grid; align-items: center; min-height: 44px; color: var(--paper); text-decoration: none; }
 .foot a:hover { color: var(--signal); }
+.foot .made { grid-column: 1 / -1; justify-self: start; align-items: center; }
 .foot p { grid-column: 1 / -1; }
 .legal { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; padding-top: 16px; border-top: 1px solid var(--rule); }
 .legal p { display: flex; align-items: center; gap: 9px; }

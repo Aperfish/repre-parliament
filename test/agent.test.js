@@ -63,7 +63,7 @@ test('only Halo, with the secret and from inside, may ask', async () => {
     assert.equal(t.inputSchema.type, 'object');
     assert.ok(t.title && t.description && t.category);
   }
-  assert.deepEqual(body.tools.filter((t) => !t.annotations.readOnly).map((t) => t.name), ['apply_changes', 'undo_change', 'set_logo']);
+  assert.deepEqual(body.tools.filter((t) => !t.annotations.readOnly).map((t) => t.name), ['apply_changes', 'undo_change', 'set_logo', 'publish_page']);
   const link = (await api('GET', 'agent')).body;
   assert.ok(link.link.lastAt);
   assert.doesNotMatch(JSON.stringify(link), /hash|tsl_/);
