@@ -15,3 +15,6 @@ spec:
   description: 把众议院网站的查询、批量修改和撤销工具加进 Halo 的 MCP Server。
   settingName: tsl-house-settings
   configMapName: tsl-house-config
+  license:
+    - name: GPL-3.0
+      url: https://www.gnu.org/licenses/gpl-3.0.html
