@@ -3,6 +3,7 @@ import { drawChamber } from '../chamber.js';
 import { el } from '../common.js';
 import { toSvg } from '../hemicycle.js';
 import { openAccount, openKeys } from './agents.js';
+import { pagesBlock } from './pages.js';
 import { desk, request, total } from './desk.js';
 import { attempt, button, closeDialog, download, field, openDialog, toast, viewHead } from './ui.js';
 
@@ -112,7 +113,11 @@ export function setupSettings({ box }) {
           const done = await attempt(() => request('DELETE', `helpers/${h.id}/account`));
           if (done) { draw(done.helpers); toast(`已解除 ${h.name} 绑定的博客账号，下次要用协管密码登录`); }
         });
-        return el('li', {}, el('span', {}, el('strong', { text: h.name }), el('small', { text: `${dayOf(h.createdAt)}建，${h.lastAt ? `最近登录 ${dayOf(h.lastAt)}` : '还没登录过'}` }), h.account && el('small', { text: `博客账号 ${h.account.displayName}（${h.account.username}）` })), unbind, back);
+        const publish = button('quiet', h.publish ? '不许发布页面' : '允许发布页面', `${h.publish ? '不许' : '允许'} ${h.name} 发布页面`, async () => {
+          const done = await attempt(() => request('PATCH', `helpers/${h.id}`, { publish: !h.publish }));
+          if (done) { draw(done.helpers); toast(h.publish ? `${h.name} 的 agent 不能再发布页面了，已发布的还在` : `${h.name} 现在可以建“可以发布页面”的 Agent 密钥，页面不经你审核就会上线`); }
+        });
+        return el('li', {}, el('span', {}, el('strong', { text: h.name }), el('small', { text: `${dayOf(h.createdAt)}建，${h.lastAt ? `最近登录 ${dayOf(h.lastAt)}` : '还没登录过'}` }), h.account && el('small', { text: `博客账号 ${h.account.displayName}（${h.account.username}）` }), h.publish && el('small.may', { text: '可以发布独立页面' })), el('div.actions', {}, publish, unbind, back));
       }));
       list.hidden = !helpers.length;
     };
@@ -184,6 +189,7 @@ export function setupSettings({ box }) {
           option('导出数据', '派系、成员、公告、机器和设置，JSON 文件，可以再导入。', button('btn', '导出 JSON', '导出数据', exportData, 'export')),
           option('导出议会图', '现在的席位图，SVG 矢量图。', button('btn', '导出 SVG', '导出议会图', exportDrawing, 'export-svg')),
           desk.me.owner && option('导入数据', '用导出过的文件替换现有的全部内容。', button('btn.danger', '导入', '导入数据', openImport, 'import')))),
+        pagesBlock(),
         el('section.block', {}, el('h2', { text: desk.me.owner ? '密码和连接' : '登录和连接' }), el('ul.list.options', {},
           option('Agent 密钥（MCP）', '让 Claude Code、Codex 这类 agent 帮你查询和批量修改，改动都有记录，可以撤销。', button('btn', '管理', '管理 Agent 密钥', openKeys, 'keys')),
           option('博客账号', '绑定后用博客账号登录这里，不用再输密码。', button('btn', '管理', '管理绑定的博客账号', openAccount, 'account')),

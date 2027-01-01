@@ -14,6 +14,9 @@ export function openEditors({ db, sql, transaction }) {
       username TEXT NOT NULL UNIQUE REFERENCES accounts(username) ON DELETE CASCADE, bound_at INTEGER NOT NULL
     );
   `);
+  for (const [table, column] of [['helpers', 'can_publish'], ['agent_keys', 'publish']]) {
+    if (!sql(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
+  }
   return {
     /** Whose session of the console this is: a helper's id, or null for the owner. */
     helperOf: (token) => sql('SELECT helper_id AS id FROM sessions WHERE token_hash = ?').get(sha256(token ?? ''))?.id ?? null,
@@ -44,26 +47,30 @@ export function openEditors({ db, sql, transaction }) {
     }),
 
     /* ---- Keys ---- */
+    /** Whether this editor's agents may put pages online. The owner decides it for each helper, and may think again. */
+    mayPublish: (helperId) => helperId === null || Boolean(sql('SELECT can_publish FROM helpers WHERE id = ?').get(helperId)?.can_publish),
+    letPublish: (helperId, on) => { if (!sql('UPDATE helpers SET can_publish = ? WHERE id = ?').run(Number(on), helperId).changes) fail('没有这个协管'); },
     /** A helper sees their own, the owner everybody's. */
-    listKeys: (helperId) => sql('SELECT k.id, k.name, k.write, k.created_at AS createdAt, k.last_at AS lastAt, k.helper_id AS helperId, h.name AS holder FROM agent_keys k LEFT JOIN helpers h ON h.id = k.helper_id ORDER BY k.created_at, k.rowid').all()
-      .filter((k) => helperId === null || k.helperId === helperId).map(({ helperId: of, write, ...k }) => ({ ...k, write: Boolean(write), mine: of === helperId })),
-    addKey: (helperId, { name, write }) => transaction(() => {
+    listKeys: (helperId) => sql('SELECT k.id, k.name, k.write, k.publish, h.can_publish AS allowed, k.created_at AS createdAt, k.last_at AS lastAt, k.helper_id AS helperId, h.name AS holder FROM agent_keys k LEFT JOIN helpers h ON h.id = k.helper_id ORDER BY k.created_at, k.rowid').all()
+      .filter((k) => helperId === null || k.helperId === helperId).map(({ helperId: of, write, publish, allowed, ...k }) => ({ ...k, write: Boolean(write), publish: Boolean(publish && (of === null || allowed)), mine: of === helperId })),
+    addKey(helperId, { name, write, publish }) { return transaction(() => {
+      if (publish === true && !this.mayPublish(helperId)) fail('站长还没有允许你发布页面');
       if (sql('SELECT COUNT(*) AS n FROM agent_keys WHERE helper_id IS ?').get(helperId).n >= KEYS_EACH) fail(`每人最多 ${KEYS_EACH} 把密钥，请先收回不用的`);
       const secret = `tsl_${randomBytes(32).toString('base64url')}`;
-      sql('INSERT INTO agent_keys (id, helper_id, name, hash, write, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(randomUUID(), helperId, text(name, '名称', 24, { required: true }), sha256(secret), Number(write === true), Date.now());
+      sql('INSERT INTO agent_keys (id, helper_id, name, hash, write, publish, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(randomUUID(), helperId, text(name, '名称', 24, { required: true }), sha256(secret), Number(write === true || publish === true), Number(publish === true), Date.now());
       return secret;
-    }),
+    }); },
     removeKey: (helperId, id) => {
       const done = helperId === null ? sql('DELETE FROM agent_keys WHERE id = ?').run(id) : sql('DELETE FROM agent_keys WHERE id = ? AND helper_id = ?').run(id, helperId);
       if (!done.changes) fail('这把密钥已经收回了');
     },
-    /** { id, by, write } for a key that is good, or null. */
+    /** { id, by, write, publish } for a key that is good, or null. */
     holderOf(secret) {
-      const key = sql('SELECT k.id, k.name, k.write, k.last_at, h.name AS holder FROM agent_keys k LEFT JOIN helpers h ON h.id = k.helper_id WHERE k.hash = ?').get(sha256(secret ?? ''));
+      const key = sql('SELECT k.id, k.name, k.write, k.publish, k.helper_id, k.last_at, h.can_publish, h.name AS holder FROM agent_keys k LEFT JOIN helpers h ON h.id = k.helper_id WHERE k.hash = ?').get(sha256(secret ?? ''));
       if (!key) return null;
       if (Date.now() - (key.last_at ?? 0) > 60_000) sql('UPDATE agent_keys SET last_at = ? WHERE id = ?').run(Date.now(), key.id);
-      return { id: key.id, by: `${key.holder ?? '站长'}（${key.name}）`, write: Boolean(key.write) };
+      return { id: key.id, by: `${key.holder ?? '站长'}（${key.name}）`, write: Boolean(key.write), publish: Boolean(key.publish && (key.helper_id === null || key.can_publish)) };
     },
   };
 }

@@ -13,7 +13,7 @@ const BY_WAY_OF = 'codex-vps'; // the direct line to the server is down at times
 const SITE = 'https://tsl.asatorina.top';
 const PARTS = ['server', 'public', 'Dockerfile', 'compose.yaml', 'package.json', 'README.md', 'LICENSE-parliamentarch.txt'];
 // What decides who gets in, or runs on the server or this computer rather than in a visitor's browser.
-const CAREFUL = /^(server\/(auth|editors|accounts|claims|mcp|agent|microsoft|app)\.js|public\/console\/|Dockerfile|compose\.yaml|package\.json|deploy\/|dev\/|\.github\/|\.claude\/|AGENTS\.md|CLAUDE\.md)/;
+const CAREFUL = /^(server\/(auth|editors|accounts|claims|mcp|agent|pages|features|microsoft|app)\.js|public\/console\/|Dockerfile|compose\.yaml|package\.json|deploy\/|dev\/|\.github\/|\.claude\/|AGENTS\.md|CLAUDE\.md)/;
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);

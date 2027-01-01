@@ -17,6 +17,7 @@ const TABLES = [
   { name: 'zones', what: '区域', unique: true, fields: { name: '名称', phome_id: 'PHome', faction_id: '徽标派系', guide: '说明' } },
   { name: 'machines', what: '机器', fields: { name: '名称', items: '产出', phome_id: 'PHome', zone_id: '区域', status: '状态', guide: '使用说明', builder: '建造者' } },
   { name: 'notices', what: '公告', fields: { title: '标题', day: '日期', body: '正文', link: '链接' } },
+  { name: 'pages', what: '页面', fields: { name: '标题', description: '说明', html: '代码', data: '数据', online: '状态', blocked: '站长下架' } },
   { name: 'claims', what: '认领', fields: { status: '状态', reason: '理由' } },
   { name: 'machine_requests', what: '机器申请', fields: { status: '状态', reason: '理由' } },
 ];
@@ -81,6 +82,9 @@ export function openJournal({ db, sql, getMeta, setMeta }) {
       if (column === 'items') return JSON.parse(value).join('、') || null;
       if (column === 'status') return STATUS[value] ?? value;
       if (column === 'logo') return '图片';
+      if (column === 'html' || column === 'data') return `${sql('SELECT length(body) AS n FROM page_bodies WHERE hash = ?').get(value)?.n ?? '？'} 字（版本 ${value.slice(0, 6)}）`;
+      if (column === 'online') return value ? '在线' : '已下架';
+      if (column === 'blocked') return value ? '是' : null;
       return String(value);
     };
     const title = (table, full) => {

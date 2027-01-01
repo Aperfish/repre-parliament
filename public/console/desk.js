@@ -3,6 +3,7 @@ export const desk = {
   state: null, // everything an editor can change
   me: null, // { owner, name }: whose password this is
   claims: null, // { enabled, auto, pending, approved }
+  pages: [], // what the editors' agents put online
   requests: [], // machines sent in by visitors
 };
 export const total = () => desk.state.factions.reduce((n, f) => n + f.members.length, 0);
@@ -25,7 +26,7 @@ export async function request(method, path, body) {
   if (res.status === 401 && path !== 'login' && path !== 'session') handlers.onsignedout();
   if (!res.ok) throw new Error(data.error);
   if (data.state) {
-    Object.assign(desk, { state: data.state, me: data.me, claims: data.claims, requests: data.requests });
+    Object.assign(desk, { state: data.state, me: data.me, claims: data.claims, requests: data.requests, pages: data.pages });
     handlers.onstate();
   }
   return data;

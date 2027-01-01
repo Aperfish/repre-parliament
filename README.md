@@ -103,6 +103,17 @@
 - 修改参照 `faction-add.feature.js`。使用 `kind: 'change'` 和 `对象.操作` 格式的名称。每个字段给出 `kind`（string、number、list、place）、说明 `say`，必填时加 `must: true`。操作自动进入 `preview_changes` 的选项、说明和参数检查，不生成直接写入工具。可选的 `consolePost: 'factions'` 让已登录的站长和协管通过 `POST /api/console/factions` 复用该处理函数。业务校验放在 store 中，两端都要经过。只允许同步执行可回滚的数据库修改，新表要在 `server/journal.js` 登记，禁止异步、网络和文件写入。
 - 运行 `npm test`。重新构建镜像并部署后，客户端下次请求 `tools/list` 就能看到新清单。已有连接若缓存了清单，刷新或重连即可。本站没有常驻推送连接。
 
+### 协作者直接发布的独立页面
+
+协管的 agent 可以做单独的页面，例如交通地图，发布后马上在 `/p/<名字>` 上线，不经站长审核，首页页脚会列出链接。代码在 `server/pages.js`，外壳是 `public/page.html`。
+
+- **谁能发**：站长先在“协管密码”里点“允许发布页面”，协管再建一把“可以发布页面”的 Agent 密钥。站长随时可以取消，已有的密钥马上失去这项权限，已发布的页面留着。
+- **怎么发**：`preview_page` 生成预览网址，2 小时有效；`publish_page` 原样发布。只改数据用 `preview_changes` 的 `page.data`，有写入权限的密钥都能用。每次都进操作记录，能退回上一版。
+- **隔离**：页面在没有同源权限的沙箱里（响应头 `CSP: sandbox` 加 iframe 的 `sandbox`），读不到 cookie、存储和管理台，不能提交表单，只能访问本站公开的内容，也不能把自己跳到别的网站。改 `FRAME_CSP`、`SANDBOX` 或外壳的 CSP 时，要在真实浏览器里登录站长账号，用一个专门搞破坏的页面试一遍。
+- **给页面用的东西**：静态文件带 `Access-Control-Allow-Origin: *`，所以页面能引用本站的字体、样式和模块；自己的数据在 `window.tsl.data`。
+- **下架**：在管理台“设置 → 独立页面”里。站长下架的，只有站长能恢复、删除或撤销。
+- 最多 30 个页面，每页 300 KB，数据 200 KB。内容按哈希存在 `page_bodies`，不进导出文件和每日 JSON，只随数据库备份。
+
 ### 可选：加进博客的 MCP
 
 `deploy/halo-plugin/` 是一个小 Halo 插件，把同样的工具加进 Halo 官方的 MCP Server（`https://asatorina.top/mcp`），让站长的同一个 agent 既能管博客又能管这里。协管不需要它，不装也不影响别的。

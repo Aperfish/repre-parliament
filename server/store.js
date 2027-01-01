@@ -228,6 +228,8 @@ export function openStore(dir) {
       return journal.list({ limit: 1 }).changes[0].id;
     },
     summarise: journal.summarise,
+    /** An edit only the owner may take back. */
+    forOwner: (work) => actor.run({ ...actor.getStore(), ownerOnly: true }, work),
     listChanges: journal.list,
     getChange: journal.get,
     undoChange(id, mayUndo) {

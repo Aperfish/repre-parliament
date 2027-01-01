@@ -3,9 +3,11 @@ import { el } from './common.js';
 import { feed } from './feed.js';
 
 const $ = (id) => document.getElementById(id);
-const { settings } = JSON.parse($('state').textContent);
+const { settings, pages = [] } = JSON.parse($('state').textContent);
 const NAMES = { privacy: '隐私协议', terms: '服务条款' };
 $('year').textContent = new Date().getFullYear();
+$('foot-pages').hidden = !pages.length;
+$('foot-pages').append(...pages.map((p) => el('a', { href: `/p/${p.id}`, text: p.name })));
 
 /** Cloudflare's scrambling of addresses, as its own script undoes it: the first byte is the key to the others. */
 function unscramble(hex) {
