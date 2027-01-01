@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
 import { createApp } from '../server/app.js';
+import { createAuth } from '../server/auth.js';
 import { openStore } from '../server/store.js';
 
 const PASSWORD = 'local-test-password';
@@ -237,6 +238,15 @@ test('sessions from before there were helpers stay those of the main password', 
   first.close();
   const again = openStore(old);
   try { assert.deepEqual(again.sessionOf('abc'), { owner: true, name: null }); } finally { again.close(); rmSync(old, { recursive: true, force: true }); }
+});
+
+test('the main password can be set before the site has ever run, and when nobody can get in', async () => {
+  const fresh = mkdtempSync(join(tmpdir(), 'repre-fresh-'));
+  const store = openStore(fresh);
+  try {
+    const auth = createAuth(store);
+    for (const password of ['the-first-password', 'the-second-password']) { await auth.setPassword(password); assert.ok((await auth.login('::1', password)).token); }
+  } finally { store.close(); rmSync(fresh, { recursive: true, force: true }); }
 });
 
 test('changing the password ends every session, and guessing is limited', async () => {

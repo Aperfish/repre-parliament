@@ -59,21 +59,22 @@ export async function openKeys() {
   form.elements.name.focus();
 }
 
-/** For helpers only: the owner always signs in with the main password. */
 export async function openAccount() {
   const answer = await attempt(() => request('GET', 'account'));
   if (!answer) return;
   const { enabled, account } = answer;
+  const password = desk.me.owner ? '主密码' : '协管密码';
   const go = !account && button('btn.primary', '去绑定', null, async () => {
     // Binding asks for the password, and that is the gate's to do.
     if (await attempt(() => request('POST', 'logout'))) location.assign('/auth/login?from=console');
   });
   const cut = account && button('btn.danger', '解除绑定', null, async () => {
-    if (await attempt(() => request('DELETE', 'account'))) { closeDialog(); toast('已解除绑定，以后用协管密码登录'); }
+    if (await attempt(() => request('DELETE', 'account'))) { closeDialog(); toast(`已解除绑定，以后用${password}登录`); }
   });
   openDialog('博客账号', [
-    el('p.note', { text: account ? `${desk.me.name} 已绑定博客账号 ${account.displayName}（${account.username}），登录管理台时不用再输密码。`
-      : enabled ? '绑定以后，用博客账号就能进管理台，不用再输协管密码。点“去绑定”会先退出这里，登录博客后再输入一次协管密码就好。' : '这个网站没有开通博客登录。' }),
+    el('p.note', { text: account ? `${desk.me.name ?? '站长'} 已绑定博客账号 ${account.displayName}（${account.username}），登录管理台时不用再输密码。`
+      : enabled ? `绑定以后，用博客账号就能进管理台，不用再输密码。点“去绑定”会先退出这里，登录博客后再输入一次${password}就好。` : '这个网站没有开通博客登录。' }),
+    desk.me.owner && el('p.note', { text: '绑定后，谁能登录你的博客账号，谁就是这里的站长，建议在 Halo 里开启两步验证。主密码一直能用；修改主密码会解除绑定。' }),
     el('p.note', { text: '绑定只影响这个网站，不会改变你在博客里的权限。' }),
   ], { extra: el('div.actions', {}, enabled && go, cut) });
 }

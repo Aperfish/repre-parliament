@@ -57,14 +57,14 @@ const helpers = async () => (await api('GET', 'helpers')).body.helpers;
 
 test('a helper binds a blog account once, and then needs no password', async () => {
   const alice = await blogCookie('alice');
-  assert.deepEqual((await api('GET', 'session', undefined, alice)).body.blog, { account: { username: 'alice', displayName: 'alice' }, helper: null });
+  assert.deepEqual((await api('GET', 'session', undefined, alice)).body.blog, { account: { username: 'alice', displayName: 'alice' }, boundTo: null });
   assert.equal((await api('POST', 'login/account', {}, alice)).status, 403, 'an account alone is nobody here');
   assert.equal((await api('POST', 'login', { password: 'wrong', bind: 'alice' }, alice)).status, 401);
   assert.equal((await api('POST', 'login', { password: 'helper-password-1', bind: 'mallory' }, alice)).status, 409, 'only the account one is signed in with');
   assert.equal((await api('POST', 'login/account', {}, alice)).status, 403);
 
   const bound = await api('POST', 'login', { password: 'helper-password-1', bind: 'alice' }, alice);
-  assert.deepEqual([bound.status, bound.body.bound], [200, true]);
+  assert.equal(bound.status, 200);
   const again = await api('POST', 'login/account', {}, alice);
   assert.equal(again.status, 200);
   assert.deepEqual((await api('GET', 'state', undefined, again.cookie)).body.me, { owner: false, name: '协管1' });
@@ -74,9 +74,6 @@ test('a helper binds a blog account once, and then needs no password', async () 
 
   assert.equal((await api('POST', 'login', { password: 'helper-password-2', bind: 'alice' }, alice)).status, 422, 'one account, one helper');
   assert.deepEqual((await helpers()).map((h) => h.account?.username ?? null), ['alice', null]);
-  const bob = await blogCookie('bob');
-  assert.deepEqual((await api('POST', 'login', { password: PASSWORD, bind: 'bob' }, bob)).body, { ok: true, bound: false }, 'never the owner');
-  assert.equal((await api('POST', 'login/account', {}, bob)).status, 403);
 });
 
 test('unbinding signs out, and a name registered anew on the blog inherits nothing', async () => {
@@ -169,4 +166,38 @@ test('an agent that runs wild is slowed down', async () => {
   for (let i = 0; i < 121; i += 1) last = await mcp(secret, 'ping');
   assert.equal(last.status, 429);
   await api('DELETE', `keys/${key.id}`);
+});
+
+test('the owner may bind one account too, and a new main password shuts it out', async () => {
+  await api('POST', 'helpers', { name: '协管3', password: 'helper-password-3' });
+  const [boss, carol] = [await blogCookie('boss'), await blogCookie('carol')];
+  await api('POST', 'login', { password: 'helper-password-3', bind: 'carol' }, carol);
+  assert.equal((await api('POST', 'login', { password: PASSWORD, bind: 'carol' }, carol)).status, 422, 'a helper does not become the owner');
+  assert.equal((await api('POST', 'login', { password: PASSWORD, bind: 'boss' }, boss)).status, 200);
+  assert.equal((await api('POST', 'login', { password: 'helper-password-3', bind: 'boss' }, boss)).status, 422);
+  const enter = async (who) => (await api('POST', 'login/account', {}, who)).cookie;
+  const me = async (cookie) => (await api('GET', 'state', undefined, cookie)).body.me;
+  const in1 = await enter(boss);
+  assert.deepEqual(await me(in1), { owner: true, name: null });
+  assert.deepEqual(await me(await enter(carol)), { owner: false, name: '协管3' });
+  assert.equal((await api('GET', 'session', undefined, boss)).body.blog.boundTo, '站长');
+  assert.equal((await api('GET', 'account', undefined, in1)).body.account.username, 'boss');
+
+  const in2 = await enter(boss);
+  assert.equal((await api('DELETE', 'account', undefined, in1)).status, 200);
+  assert.equal((await api('GET', 'state', undefined, in1)).status, 200);
+  assert.equal((await api('GET', 'state', undefined, in2)).status, 401);
+  assert.deepEqual(await me(await enter(carol)), { owner: false, name: '协管3' }, 'helpers keep theirs');
+
+  await api('POST', 'login', { password: PASSWORD, bind: 'boss' }, boss);
+  const in3 = await enter(boss);
+  const mine = (await api('POST', 'keys', { name: '站长的', write: true }, in3)).body.secret;
+  const theirs = (await api('POST', 'keys', { name: '协管的', write: true }, await enter(carol))).body.secret;
+  assert.equal((await api('POST', 'password', { current: 'guessed-it-is', next: 'taken-over-now' }, in3)).status, 422, 'the account alone cannot change the password');
+  assert.equal((await api('POST', 'password', { current: PASSWORD, next: `${PASSWORD}-2` }, in3)).status, 200);
+  assert.equal((await api('GET', 'state', undefined, in3)).status, 401);
+  assert.equal((await api('POST', 'login/account', {}, boss)).status, 403);
+  assert.equal((await mcp(mine, 'ping')).status, 401);
+  assert.equal((await mcp(theirs, 'ping')).status, 200);
+  assert.deepEqual(await me(await enter(carol)), { owner: false, name: '协管3' });
 });

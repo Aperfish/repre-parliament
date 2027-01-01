@@ -13,11 +13,6 @@ const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 export function openClaims(store) {
   const { db, sql, transaction, change, recorded } = store;
   db.exec(`
-    CREATE TABLE IF NOT EXISTS accounts (
-      username TEXT PRIMARY KEY, display_name TEXT NOT NULL, avatar TEXT,
-      registered_at INTEGER NOT NULL, -- on the blog; tells a re-registered name from its former owner
-      last_login_at INTEGER NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS account_sessions (
       token_hash TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL

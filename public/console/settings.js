@@ -78,7 +78,7 @@ export function setupSettings({ box }) {
   /* ---- Passwords ---- */
   const openPassword = () => openDialog('修改密码', [
     field('当前密码', el('input', { name: 'current', type: 'password', autocomplete: 'current-password', required: true })),
-    field('新密码', el('input', { name: 'next', type: 'password', autocomplete: 'new-password', minlength: MIN_PASSWORD, required: true }), `至少 ${MIN_PASSWORD} 位。修改后所有设备都要重新登录。`),
+    field('新密码', el('input', { name: 'next', type: 'password', autocomplete: 'new-password', minlength: MIN_PASSWORD, required: true }), `至少 ${MIN_PASSWORD} 位。修改后所有设备都要重新登录，你绑定的博客账号和 Agent 密钥要重新设置。`),
     field('再输入一次新密码', el('input', { name: 'again', type: 'password', autocomplete: 'new-password', required: true })),
   ], {
     save: '修改密码',
@@ -186,11 +186,11 @@ export function setupSettings({ box }) {
           desk.me.owner && option('导入数据', '用导出过的文件替换现有的全部内容。', button('btn.danger', '导入', '导入数据', openImport, 'import')))),
         el('section.block', {}, el('h2', { text: desk.me.owner ? '密码和连接' : '登录和连接' }), el('ul.list.options', {},
           option('Agent 密钥', '让 Claude Code、Codex 这类 agent 帮你查询和批量修改，改动都有记录，可以撤销。', button('btn', '管理', '管理 Agent 密钥', openKeys, 'keys')),
+          option('博客账号', '绑定后用博客账号登录这里，不用再输密码。', button('btn', '管理', '管理绑定的博客账号', openAccount, 'account')),
           ...(desk.me.owner ? [
           option('协管密码', '给帮忙的人单独建，随时可以收回。', button('btn', '管理', '管理协管密码', openHelpers, 'helpers')),
-          option('主密码', '修改后所有设备都要重新登录，协管密码不变。', button('btn', '修改', '修改主密码', openPassword, 'password')),
-          option('Halo 的 MCP', '可选。把同样的工具加进你博客的 MCP，密钥在 Halo 后台管。协管用上面的 Agent 密钥就行。', button('btn', '管理', '管理与 Halo MCP 的连接', openAgent, 'agent'))]
-            : [option('博客账号', '绑定后用博客账号登录这里，不用再输密码。', button('btn', '管理', '管理绑定的博客账号', openAccount, 'account'))]))));
+          option('主密码', '修改后所有设备都要重新登录，你绑定的博客账号和自己的 Agent 密钥也会失效。协管的不变。', button('btn', '修改', '修改主密码', openPassword, 'password')),
+          option('Halo 的 MCP', '可选。把同样的工具加进你博客的 MCP，密钥在 Halo 后台管。协管用上面的 Agent 密钥就行。', button('btn', '管理', '管理与 Halo MCP 的连接', openAgent, 'agent'))] : []))));
     },
   };
 }

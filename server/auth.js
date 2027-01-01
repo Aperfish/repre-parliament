@@ -68,7 +68,7 @@ export function createAuth(store) {
       if (!store.addSession(sha256(token), Date.now() + SESSION_MS, found.helper?.id ?? null)) return { error: 'wrong' };
       return { token, maxAge: SESSION_MS / 1000, helper: found.helper };
     },
-    /** A session for a helper who showed in another way who they are. */
+    /** A session for an editor who showed in another way who they are; null is the owner. */
     admit(helperId) {
       const token = randomBytes(32).toString('base64url');
       return store.addSession(sha256(token), Date.now() + SESSION_MS, helperId) ? { token, maxAge: SESSION_MS / 1000 } : null;

@@ -227,8 +227,8 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       const account = accounts.signedIn(req);
       return sendJson(res, 200, {
         configured: auth.isConfigured(), signedIn: Boolean(auth.who(token(req))),
-        // Helpers may come in with their blog account once it is bound to them.
-        ...(accounts.enabled && { blog: { account, helper: account && (editors.boundTo(account.username)?.name ?? null) } }),
+        // Editors may come in with their blog account once it is bound to them.
+        ...(accounts.enabled && { blog: { account, boundTo: account && (editors.boundTo(account.username)?.name ?? null) } }),
       });
     }
     if (req.method === 'POST' && path === 'login') {
@@ -238,14 +238,13 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       const result = await auth.login(clientIp(req), String(password ?? '').slice(0, 200));
       if (result.error === 'blocked') throw new HttpError(429, '尝试次数过多，请 10 分钟后再试');
       if (result.error) throw new HttpError(401, '密码不正确');
-      // The main password stays the only way to be the owner.
-      if (bind && result.helper) try { editors.bind(result.helper.id, bind); } catch (error) { auth.logout(result.token); throw error; }
-      return sendJson(res, 200, { ok: true, bound: Boolean(bind && result.helper) }, { 'Set-Cookie': cookie(result.token, result.maxAge) });
+      if (bind) try { editors.bind(result.helper?.id ?? null, bind); } catch (error) { auth.logout(result.token); throw error; }
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie(result.token, result.maxAge) });
     }
     if (req.method === 'POST' && path === 'login/account') {
-      const helper = editors.boundTo(accounts.signedIn(req)?.username);
-      const result = helper && auth.admit(helper.id);
-      if (!result) throw new HttpError(403, '这个博客账号还没有绑定协管密码');
+      const editor = editors.boundTo(accounts.signedIn(req)?.username);
+      const result = editor && auth.admit(editor.id);
+      if (!result) throw new HttpError(403, '这个博客账号还没有绑定');
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie(result.token, result.maxAge) });
     }
     const me = auth.who(token(req));
@@ -290,7 +289,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       else if (req.method !== 'GET' || path !== 'keys') throw new HttpError(404, '没有这个接口');
       return sendJson(res, 200, { ...(secret && { secret }), keys: editors.listKeys(helperId) });
     }
-    if (path === 'account' && helperId) {
+    if (path === 'account') {
       if (req.method === 'DELETE') editors.unbind(helperId, token(req));
       else if (req.method !== 'GET') throw new HttpError(404, '没有这个接口');
       return sendJson(res, 200, { enabled: accounts.enabled, account: editors.accountOf(helperId) });

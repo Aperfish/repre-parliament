@@ -1,41 +1,46 @@
-// What belongs to an editor besides a password: the blog account a helper signs in with, and the keys of their agents.
-// Both hang on the helper, so taking the helper's password back ends them too. None of it is part of an export.
+// What belongs to an editor besides a password: the blog account they sign in with, and the keys of their agents.
+// A helper's end with the helper's password, the owner's when the main password changes (see store.setPasswordHash).
+// None of it is part of an export. Everywhere here the owner is the helper whose id is null.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fail, text } from './input.js';
 
 const KEYS_EACH = 10;
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 
-/** After openClaims, which makes the table of accounts. */
 export function openEditors({ db, sql, transaction }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS helper_accounts (
       helper_id TEXT PRIMARY KEY REFERENCES helpers(id) ON DELETE CASCADE,
       username TEXT NOT NULL UNIQUE REFERENCES accounts(username) ON DELETE CASCADE, bound_at INTEGER NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS agent_keys (
-      id TEXT PRIMARY KEY, helper_id TEXT REFERENCES helpers(id) ON DELETE CASCADE, -- null: the owner's
-      name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, write INTEGER NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER
-    );
   `);
-  const helperName = (id) => sql('SELECT name FROM helpers WHERE id = ?').get(id)?.name ?? null;
   return {
     /** Whose session of the console this is: a helper's id, or null for the owner. */
     helperOf: (token) => sql('SELECT helper_id AS id FROM sessions WHERE token_hash = ?').get(sha256(token ?? ''))?.id ?? null,
 
     /* ---- Blog accounts ---- */
     /** { id, name } of the helper who signs in with this account, or null. */
-    boundTo: (username) => { const row = sql('SELECT id, name FROM helper_accounts JOIN helpers ON id = helper_id WHERE username = ?').get(username ?? ''); return row ? { ...row } : null; },
-    accountOf: (helperId) => { const row = sql('SELECT username, display_name AS displayName FROM helper_accounts JOIN accounts USING (username) WHERE helper_id = ?').get(helperId ?? ''); return row ? { ...row } : null; },
-    bind: (helperId, username) => transaction(() => {
-      const other = sql('SELECT helper_id AS id FROM helper_accounts WHERE username = ?').get(username)?.id;
-      if (other && other !== helperId) fail(`这个博客账号已经绑定了协管“${helperName(other)}”，请找站长解除`);
-      sql('INSERT INTO helper_accounts VALUES (?, ?, ?) ON CONFLICT(helper_id) DO UPDATE SET username = excluded.username, bound_at = excluded.bound_at').run(helperId, username, Date.now());
-    }),
+    boundTo: (username) => {
+      if (sql('SELECT 1 FROM owner_account WHERE username = ?').get(username ?? '')) return { id: null, name: '站长' };
+      const row = sql('SELECT id, name FROM helper_accounts JOIN helpers ON id = helper_id WHERE username = ?').get(username ?? '');
+      return row ? { ...row } : null;
+    },
+    accountOf: (helperId) => {
+      const row = helperId === null ? sql('SELECT username, display_name AS displayName FROM owner_account JOIN accounts USING (username)').get()
+        : sql('SELECT username, display_name AS displayName FROM helper_accounts JOIN accounts USING (username) WHERE helper_id = ?').get(helperId);
+      return row ? { ...row } : null;
+    },
+    bind(helperId, username) {
+      const other = this.boundTo(username);
+      if (other && other.id !== helperId) fail(other.id === null ? '这个博客账号已经绑定了站长' : `这个博客账号已经绑定了协管“${other.name}”，请先由站长解除`);
+      if (helperId === null) sql('INSERT INTO owner_account VALUES (1, ?, ?) ON CONFLICT(one) DO UPDATE SET username = excluded.username, bound_at = excluded.bound_at').run(username, Date.now());
+      else sql('INSERT INTO helper_accounts VALUES (?, ?, ?) ON CONFLICT(helper_id) DO UPDATE SET username = excluded.username, bound_at = excluded.bound_at').run(helperId, username, Date.now());
+    },
     /** Whoever came in with it is signed out as well, but for the session that asks for it. */
     unbind: (helperId, token = '') => transaction(() => {
-      if (!sql('DELETE FROM helper_accounts WHERE helper_id = ?').run(helperId).changes) fail('没有绑定博客账号');
-      sql('DELETE FROM sessions WHERE helper_id = ? AND token_hash <> ?').run(helperId, sha256(token));
+      const gone = helperId === null ? sql('DELETE FROM owner_account').run() : sql('DELETE FROM helper_accounts WHERE helper_id = ?').run(helperId);
+      if (!gone.changes) fail('没有绑定博客账号');
+      sql('DELETE FROM sessions WHERE helper_id IS ? AND token_hash <> ?').run(helperId, sha256(token));
     }),
 
     /* ---- Keys ---- */

@@ -48,6 +48,18 @@ export function openStore(dir) {
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS helpers (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER);
+    CREATE TABLE IF NOT EXISTS agent_keys (
+      id TEXT PRIMARY KEY, helper_id TEXT REFERENCES helpers(id) ON DELETE CASCADE, -- null: the owner's
+      name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, write INTEGER NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS accounts ( -- of the blog; see claims.js
+      username TEXT PRIMARY KEY, display_name TEXT NOT NULL, avatar TEXT,
+      registered_at INTEGER NOT NULL, -- on the blog; tells a re-registered name from its former owner
+      last_login_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS owner_account (
+      one INTEGER PRIMARY KEY CHECK (one = 1), username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, bound_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS factions (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, logo TEXT,
       description TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL
@@ -233,7 +245,11 @@ export function openStore(dir) {
     hasUuid: (uuid) => Boolean(sql('SELECT 1 FROM members WHERE uuid = ?').get(uuid)),
 
     getPasswordHash: () => getMeta('passwordHash'),
-    setPasswordHash: (hash) => setMeta('passwordHash', hash),
+    /** A new main password also shuts out whoever came by the owner's blog account or left a key for an agent. */
+    setPasswordHash: (hash) => transaction(() => {
+      setMeta('passwordHash', hash);
+      db.exec('DELETE FROM owner_account; DELETE FROM agent_keys WHERE helper_id IS NULL;');
+    }),
     /** False when the helper is not there any more. */
     addSession: (hash, expiresAt, helperId) => transaction(() => {
       sql('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());

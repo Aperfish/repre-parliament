@@ -77,7 +77,7 @@ addEventListener('hashchange', () => {
 /** How one may come in is asked anew each time: the blog account may have changed meanwhile. */
 async function showGate() {
   const session = await attempt(() => request('GET', 'session'));
-  if (!session) return;
+  if (!session || session.signedIn) return; // a late answer to somebody who is in again already
   const { configured, blog } = session;
   closeDialog();
   finder.close();
@@ -87,16 +87,16 @@ async function showGate() {
   $('setup').hidden = configured;
   const account = blog?.account;
   const form = $('login');
-  form.dataset.account = account && !blog.helper ? account.username : '';
+  form.dataset.account = account && !blog.boundTo ? account.username : '';
   const bind = form.querySelector('.bind');
   bind.hidden = !form.dataset.account;
-  bind.querySelector('span').textContent = account ? `绑定博客账号 ${account.displayName}，以后不用输协管密码` : '';
+  bind.querySelector('span').textContent = account ? `绑定博客账号 ${account.displayName}，以后不用输密码` : '';
   form.bind.checked = location.hash === '#blog';
-  $('by-account').hidden = !blog?.helper;
-  $('by-account').textContent = blog?.helper ? `以 ${blog.helper} 进入` : '';
+  $('by-account').hidden = !blog?.boundTo;
+  $('by-account').textContent = blog?.boundTo ? `以 ${blog.boundTo} 进入` : '';
   $('by-blog').hidden = !blog;
   $('by-blog').textContent = account ? '换博客账号（先在博客里退出）' : '用博客账号登录';
-  if (configured) (blog?.helper ? $('by-account') : form.password).focus();
+  if (configured) (blog?.boundTo ? $('by-account') : form.password).focus();
 }
 connect({
   onsignedout: showGate,
@@ -117,10 +117,10 @@ $('login').addEventListener('submit', async (e) => {
   button.disabled = true;
   try {
     const wanted = form.bind.checked && form.dataset.account;
-    const { bound } = await request('POST', 'login', { password: form.password.value, ...(wanted && { bind: wanted }) });
+    await request('POST', 'login', { password: form.password.value, ...(wanted && { bind: wanted }) });
     form.reset();
     await enter();
-    if (wanted) toast(bound ? '已绑定，下次用博客账号就能进来' : '站长不能绑定博客账号，请继续用主密码');
+    if (wanted) toast('已绑定，下次用博客账号就能进来');
   } catch (problem) {
     error.textContent = problem.message;
     error.hidden = false;
@@ -147,5 +147,5 @@ document.addEventListener('visibilitychange', () => {
   const session = await attempt(() => request('GET', 'session'));
   if (!session) return;
   if (session.signedIn) await attempt(enter);
-  else if (location.hash === '#blog' && session.blog?.helper) { if (!await byAccount().then(() => desk.state)) await showGate(); } else await showGate();
+  else if (location.hash === '#blog' && session.blog?.boundTo) { if (!await byAccount().then(() => desk.state)) await showGate(); } else await showGate();
 })();
