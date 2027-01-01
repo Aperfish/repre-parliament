@@ -185,7 +185,7 @@ export function setupSettings({ box }) {
           option('导出议会图', '现在的席位图，SVG 矢量图。', button('btn', '导出 SVG', '导出议会图', exportDrawing, 'export-svg')),
           desk.me.owner && option('导入数据', '用导出过的文件替换现有的全部内容。', button('btn.danger', '导入', '导入数据', openImport, 'import')))),
         el('section.block', {}, el('h2', { text: desk.me.owner ? '密码和连接' : '登录和连接' }), el('ul.list.options', {},
-          option('Agent 密钥', '让 Claude Code、Codex 这类 agent 帮你查询和批量修改，改动都有记录，可以撤销。', button('btn', '管理', '管理 Agent 密钥', openKeys, 'keys')),
+          option('Agent 密钥（MCP）', '让 Claude Code、Codex 这类 agent 帮你查询和批量修改，改动都有记录，可以撤销。', button('btn', '管理', '管理 Agent 密钥', openKeys, 'keys')),
           option('博客账号', '绑定后用博客账号登录这里，不用再输密码。', button('btn', '管理', '管理绑定的博客账号', openAccount, 'account')),
           ...(desk.me.owner ? [
           option('协管密码', '给帮忙的人单独建，随时可以收回。', button('btn', '管理', '管理协管密码', openHelpers, 'helpers')),

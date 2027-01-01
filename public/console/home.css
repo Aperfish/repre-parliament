@@ -57,7 +57,7 @@
 .renames .latest { margin-top: 14px; -webkit-line-clamp: 3; }
 .renames .does { margin-top: auto; padding-top: 14px; }
 
-.shortcuts { list-style: none; margin: auto 0 0; padding: 12px 0 0; }
+.shortcuts { list-style: none; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr); gap: 0 16px; margin: auto 0 0; padding: 12px 0 0; }
 .shortcuts li { border-top: 1px solid var(--rule); }
 .shortcuts :is(a, .link) { display: grid; place-items: center start; width: 100%; min-height: 42px; padding: 0; color: var(--paper); font: 400 15px/1.3 var(--body); text-align: left; text-decoration: none; }
 
@@ -91,5 +91,6 @@
   .figure b { font-size: 52px; }
   .works .does, .news .does, .renames .does { gap: 4px 14px; }
   .roll a, .shortcuts :is(a, .link) { min-height: 44px; }
+  .shortcuts { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 400px) { .home { grid-template: 'review' auto 'seats' auto 'works' auto 'news' auto 'renames' auto 'setup' auto / minmax(0, 1fr); } }

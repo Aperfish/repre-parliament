@@ -43,7 +43,7 @@ export async function openKeys() {
     list.hidden = !keys.length;
   };
   draw(answer.keys);
-  const form = openDialog('Agent 密钥', [
+  const form = openDialog('Agent 密钥（MCP）', [
     el('p.note', { text: 'Claude Code、Codex、Cursor 这类 agent 用它连接这个网站，帮你查询和批量修改。权限不会超过你自己：不能改密码，也不能导入数据。每次改动都在“记录”里，可以撤销。' }),
     list,
     field('给哪个 agent 用', el('input', { name: 'name', maxlength: 24, required: true, autocomplete: 'off', placeholder: '例如：Claude Code' })),

@@ -2,6 +2,7 @@
 import { accountFace } from '../account-face.js';
 import { drawChamber } from '../chamber.js';
 import { el, emblem, readable } from '../common.js';
+import { openKeys } from './agents.js';
 import { desk, total } from './desk.js';
 import { button, focusKey, refocus, when } from './ui.js';
 
@@ -55,6 +56,7 @@ export function setupHome({ box, members, machines, notices, names, review, sett
   }
   const setup = () => block('setup', 'settings', '设置', el('ul.shortcuts', {},
     el('li', {}, el('a', { href: '#settings/layout', text: '排布与文字' })),
+    el('li', {}, button('link', 'Agent 密钥（MCP）', 'Agent 密钥（MCP）', openKeys, 'home-keys')),
     el('li', {}, button('link', '导出数据', '导出数据', settings.exportData, 'home-export')),
     desk.me.owner && el('li', {}, button('link', '协管密码', '协管密码', settings.openHelpers, 'home-helpers'))));
 
