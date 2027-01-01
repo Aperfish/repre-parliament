@@ -3,7 +3,7 @@
 
 /** Where they lie, in blocks: the corner in the north-west, and how far they reach. */
 export const SURVEYS = [
-  { name: 'anyun', world: 'world', x: -21520, z: 10980, w: 2040, h: 1540 }, // 安芸工业区 and the land around it
+  { name: 'anyun', world: 'world', x: -22528, z: 9216, w: 3584, h: 4608 }, // 安芸工业区 and the land around it
 ];
 export const TILE = 256; // pixels
 export const LEVELS = [1, 2, 4]; // blocks that one pixel stands for
