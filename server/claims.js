@@ -11,7 +11,7 @@ const fail = (message) => { throw new InputError(message); };
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 export function openClaims(store) {
-  const { db, sql, transaction, change } = store;
+  const { db, sql, transaction, change, recorded } = store;
   db.exec(`
     CREATE TABLE IF NOT EXISTS accounts (
       username TEXT PRIMARY KEY, display_name TEXT NOT NULL, avatar TEXT,
@@ -185,7 +185,7 @@ export function openClaims(store) {
       if (holder) fail(`“${member.name}”已由 ${holder.username} 认领，请先解除那一条`);
       accept(claim, member, 'admin');
     }),
-    reject: (id, reason) => transaction(() => close(requireClaim(id, 'pending'), 'rejected', text(reason, '理由', 200))),
+    reject: (id, reason) => recorded(() => close(requireClaim(id, 'pending'), 'rejected', text(reason, '理由', 200))),
     revoke: (id, reason) => change(() => close(requireClaim(id, 'approved'), 'revoked', text(reason, '理由', 200))),
 
     /** The public state, with nothing but `claimed: true` on members somebody has claimed. */

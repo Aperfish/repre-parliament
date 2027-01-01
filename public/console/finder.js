@@ -1,6 +1,7 @@
 // Ctrl+K: finds any member, machine or notice by a few letters, and does what the buttons do without looking for them.
 import { el, emblem, face } from '../common.js';
 import { icon } from '../items.js';
+import { openKeys } from './agents.js';
 import { desk } from './desk.js';
 
 const SHOWN = 12;
@@ -17,8 +18,8 @@ export function setupFinder({ members, machines, notices, names, settings, go })
   const actions = () => [
     ['添加成员', '新成员 加人', () => members.add()], ['登记机器', '新增机器', () => machines.add()], ['发布公告', '新公告', () => notices.edit()],
     ['现在检查改名', '改名', () => { go('names'); names.begin(); }], ['新增派系', '', () => members.editFaction()], ['新增区域', '', () => machines.editZone()], ['登记 PHome', '传送点', () => machines.editPhome()],
-    ['导出数据', '备份 json', settings.exportData], ['导出议会图', 'svg', settings.exportDrawing], ...(desk.me.owner ? [['协管密码', '权限 帮手', settings.openHelpers]] : []),
-    ['去审核', '认领 申请', () => go('review')], ['去设置', '排布 标题', () => go('settings')],
+    ['导出数据', '备份 json', settings.exportData], ['导出议会图', 'svg', settings.exportDrawing], ...(desk.me.owner ? [['协管密码', '权限 帮手', settings.openHelpers], ['连接 Halo 的 MCP', 'agent 密钥', settings.openAgent]] : []),
+    ['去审核', '认领 申请', () => go('review')], ['Agent 密钥', 'mcp 连接 ai', openKeys], ['看操作记录', '撤销 谁改的', () => go('changes')], ['去设置', '排布 标题', () => go('settings')],
   ].map(([name, also, run]) => ({ name, also, kind: '操作', run }));
   const everything = () => {
     const { factions, machines: works, zones, phomes, notices: news } = desk.state;

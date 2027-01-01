@@ -13,6 +13,8 @@ import { lookupPlayers } from './players.js';
 const BRIDGE = '/repre-connect';
 const WHOAMI = '/apis/uc.api.halo.run/v1alpha1/users/-';
 const CODE_MS = 60_000;
+/** Where a sign-in may start besides the front page, and where it goes back to. */
+const FROMS = { machines: '/machines#account', console: '/console#blog' };
 const LOGIN_S = 30 * 60; // long enough to register on the blog first
 const MAX_CODES = 500;
 const CLAIMS_PER_DAY = 5;
@@ -68,8 +70,9 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
     const kept = readCookie(req, LOGIN); // a second tab must not cut off the first
     const nonce = isSecret(kept) ? kept : secret();
     const signup = url.searchParams.get('to') === 'signup' ? '&signup=1' : '';
-    const from = url.searchParams.get('from') === 'machines';
-    return redirect(res, `${blog.origin}${BRIDGE}?state=${digest(nonce)}${signup}`, [cookie(LOGIN, nonce, LOGIN_S, 'Lax'), ...(from || readCookie(req, FROM) ? [cookie(FROM, from ? 'machines' : '', from ? LOGIN_S : 0, 'Lax')] : [])]);
+    const asked = url.searchParams.get('from');
+    const from = Object.hasOwn(FROMS, asked ?? '') ? asked : '';
+    return redirect(res, `${blog.origin}${BRIDGE}?state=${digest(nonce)}${signup}`, [cookie(LOGIN, nonce, LOGIN_S, 'Lax'), ...(from || readCookie(req, FROM) ? [cookie(FROM, from, from ? LOGIN_S : 0, 'Lax')] : [])]);
   };
 
   /** Only pictures the blog itself stores are shown; anything else falls back to an initial. */
@@ -132,8 +135,8 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
     if (!isSecret(nonce) || digest(nonce) !== state || entry?.state !== state || entry.expires < Date.now()) return giveUp(res, 'expired');
     claims.signOut(readCookie(req, ACCOUNT));
     const { token, maxAge } = claims.signIn(entry.user);
-    const from = readCookie(req, FROM) === 'machines';
-    return redirect(res, `${home}/${from ? 'machines' : ''}#account`, [cookie(LOGIN, '', 0, 'Lax'), cookie(ACCOUNT, token, maxAge, 'Strict'), ...(from ? [cookie(FROM, '', 0, 'Lax')] : [])]);
+    const from = readCookie(req, FROM);
+    return redirect(res, `${home}${Object.hasOwn(FROMS, from ?? '') ? FROMS[from] : '/#account'}`, [cookie(LOGIN, '', 0, 'Lax'), cookie(ACCOUNT, token, maxAge, 'Strict'), ...(from ? [cookie(FROM, '', 0, 'Lax')] : [])]);
   };
 
   /* ---- The visitor's own data ---- */
@@ -183,13 +186,18 @@ export function createAccounts({ store, fetch, secureCookie, http, publicUrl, ha
     if (!handler) throw new HttpError(404, '没有这个接口');
     const account = claims.account(token);
     if (!account) throw new HttpError(401, '登录已失效，请重新登录');
-    await handler(req, account);
+    await store.as({ via: 'account', by: account.username }, () => handler(req, account));
     return sendJson(res, 200, present(account));
   };
 
   const pages = { '/auth/login': login, '/auth/callback': callback, [BRIDGE]: bridge };
   return {
     mark: claims.mark,
+    claims,
+    requests,
+    enabled,
+    /** The blog account this browser is signed in with: { username, displayName }, or null. */
+    signedIn(req) { const a = enabled && claims.account(readCookie(req, ACCOUNT)); return a ? { username: a.username, displayName: a.display_name } : null; },
     /** Extra img-src for blog avatars. */
     imageSources: blogs.map((b) => b.origin).join(' '),
     /** The handler for this path, or undefined when it is none of ours. */

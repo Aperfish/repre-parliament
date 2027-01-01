@@ -22,7 +22,7 @@ export async function request(method, path, body) {
     });
   } catch { throw new Error('连不上服务器，请检查网络后重试。'); }
   const data = await res.json().catch(() => ({ error: `服务器返回了意外的内容（${res.status}）` }));
-  if (res.status === 401 && path !== 'login') handlers.onsignedout();
+  if (res.status === 401 && path !== 'login' && path !== 'session') handlers.onsignedout();
   if (!res.ok) throw new Error(data.error);
   if (data.state) {
     Object.assign(desk, { state: data.state, me: data.me, claims: data.claims, requests: data.requests });

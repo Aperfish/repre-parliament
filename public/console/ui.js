@@ -56,7 +56,8 @@ dialog.addEventListener('cancel', (e) => {
   error.textContent = '还没有保存。再按一次 Esc 就放弃这些修改。';
   error.hidden = false;
 });
-dialog.addEventListener('close', () => { dialog.replaceChildren(); refocus(cameFrom); });
+// The event comes late: another dialog may have opened in the meantime.
+dialog.addEventListener('close', () => { if (dialog.open) return; dialog.replaceChildren(); refocus(cameFrom); });
 
 export const field = (label, control, note) => el('label', {}, label, control, note && el('span.note', { text: note }));
 export const textarea = (name, value, rows, max, placeholder) => { const t = el('textarea', { name, rows, maxlength: max, placeholder }); t.value = value; return t; };

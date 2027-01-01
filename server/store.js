@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -5,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { FILL_STRATEGIES } from '../public/hemicycle.js';
 import { openFormerNames, planRenames } from './former-names.js';
 import { InputError, fail, httpUrl, integer, knownId, playerName, text } from './input.js';
+import { openJournal } from './journal.js';
 import { openMachines } from './machines.js';
 
 const SEED = new URL('./seed.json', import.meta.url);
@@ -106,13 +108,36 @@ export function openStore(dir) {
     writeFileSync(file, JSON.stringify(full(), null, 1));
     readdirSync(backups).filter((f) => f.endsWith('.json')).sort().slice(0, -BACKUPS_KEPT).forEach((f) => rmSync(join(backups, f)));
   };
+  const journal = openJournal({ db, sql, getMeta, setMeta });
+  const actor = new AsyncLocalStorage(); // who is behind what the program does right now; see journal.add
+  let noted = false; // within an edit that is being written down as a whole
+  const whole = (work) => { noted = true; try { return work(); } finally { noted = false; } };
+  /** An edit the journal keeps. `change` is for those the public page shows, and for those that lead to them. */
+  const recorded = (work) => (noted ? work() : transaction(() => {
+    const before = journal.snapshot();
+    const result = whole(work);
+    journal.add(before, actor.getStore());
+    return result;
+  }));
   const change = (work) => {
+    if (noted) return work();
     backup();
-    return transaction(() => {
+    return recorded(() => {
       const result = work();
       setMeta('updatedAt', new Date().toISOString());
       return result;
     });
+  };
+  /** What `work` would change, without changing it. It must not wait for anything. */
+  const rehearse = (work) => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const before = journal.snapshot();
+      whole(work);
+      const after = journal.snapshot();
+      const rows = journal.compare(before, after);
+      return { rows, lines: journal.describe(rows, before, after) };
+    } finally { db.exec('ROLLBACK'); }
   };
 
   const machines = openMachines({ db, sql, change });
@@ -175,12 +200,36 @@ export function openStore(dir) {
   }
 
   return {
-    db, sql, transaction, change, // for claims.js and machines.js, which keep their own tables in the same file
+    db, sql, transaction, change, recorded, // for claims.js and machines.js, which keep their own tables in the same file
     close: () => db.close(),
     state,
     full,
     ...machines,
     updatedAt: () => getMeta('updatedAt'),
+
+    /** Runs `work`, and whatever it waits for, in the name of `who`. */
+    as: (who, work) => actor.run(who, work),
+    rehearse,
+    /** Writes what was rehearsed; refuses if any of it was changed meanwhile. */
+    commit(rows) {
+      change(() => journal.write(rows, 'before', 'after'));
+      return journal.list({ limit: 1 }).changes[0].id;
+    },
+    summarise: journal.summarise,
+    listChanges: journal.list,
+    getChange: journal.get,
+    undoChange(id, mayUndo) {
+      const { change: gone, rows } = journal.forUndo(id, mayUndo);
+      const note = `撤销 #${gone.id}：${gone.note || gone.summary}`.slice(0, 300);
+      return actor.run({ ...actor.getStore(), note, undoes: gone.id, ownerOnly: Boolean(gone.owner_only) }, () => transaction(() => {
+        const newest = () => sql('SELECT MAX(id) AS id FROM changes').get().id;
+        const before = newest();
+        change(() => journal.write(rows, 'after', 'before'));
+        if (newest() === before) fail('现在已经是这条改动之前的样子了');
+        journal.settle(gone, newest());
+      }));
+    },
+
     hasUuid: (uuid) => Boolean(sql('SELECT 1 FROM members WHERE uuid = ?').get(uuid)),
 
     getPasswordHash: () => getMeta('passwordHash'),
@@ -291,7 +340,10 @@ export function openStore(dir) {
     setNameReport: (report) => setMeta('nameReport', JSON.stringify(report)),
     /** Whether claims on members may take effect without an editor; see claims.js. On unless it was switched off. */
     getAutoApprove: () => getMeta('autoApprove') !== 'off',
-    setAutoApprove: (on) => setMeta('autoApprove', on ? 'on' : 'off'),
+    setAutoApprove: (on) => recorded(() => setMeta('autoApprove', on ? 'on' : 'off')),
+    /** The secret Halo's plugin shows when it passes on what an agent asks for; only its hash is kept. */
+    getAgentLink: () => JSON.parse(getMeta('agentLink') ?? 'null'),
+    setAgentLink: (link) => setMeta('agentLink', JSON.stringify(link)),
     /** Returns what restoreMember needs to undo the deletion. */
     removeMember: (id) => change(() => {
       const m = requireMember(id);

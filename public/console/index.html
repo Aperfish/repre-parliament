@@ -22,8 +22,11 @@
   <form id="login">
     <input type="text" name="username" value="admin" autocomplete="username" hidden>
     <label>管理密码或协管密码<input type="password" name="password" autocomplete="current-password" required></label>
+    <label class="bind" hidden><input type="checkbox" name="bind"><span></span></label>
     <p class="error" role="alert" hidden></p>
     <button class="btn primary">登录</button>
+    <button type="button" class="btn" id="by-account" hidden></button>
+    <a class="btn" id="by-blog" href="/auth/login?from=console" hidden>用博客账号登录</a>
   </form>
   <div id="setup" hidden>
     <p>还没有设置管理密码。在服务器上运行下面这条命令，设好后刷新本页：</p>
@@ -43,6 +46,7 @@
       <a href="#machines">机器</a>
       <a href="#notices">公告</a>
       <a href="#names">改名<b hidden></b></a>
+      <a href="#changes">记录</a>
       <a href="#settings">设置</a>
     </nav>
     <div class="tray">
@@ -59,6 +63,7 @@
     <section class="view" data-view="machines" aria-label="机器" hidden></section>
     <section class="view" data-view="notices" aria-label="公告" hidden></section>
     <section class="view" data-view="names" aria-label="改名" hidden></section>
+    <section class="view" data-view="changes" aria-label="操作记录" hidden></section>
     <section class="view" data-view="settings" aria-label="设置" hidden></section>
   </main>
 </div>

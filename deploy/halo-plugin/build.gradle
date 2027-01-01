@@ -1,0 +1,25 @@
+plugins {
+    id 'java'
+    id 'run.halo.plugin.devtools' version '0.8.0'
+}
+
+group = 'top.asatorina.tsl'
+
+repositories { mavenCentral() }
+
+dependencies {
+    compileOnly platform('run.halo.tools.platform:plugin:2.26.0')
+    compileOnly 'run.halo.app:api'
+    compileOnly 'run.halo.mcpserver:api:1.3.0'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+halo { version = '2.28' }

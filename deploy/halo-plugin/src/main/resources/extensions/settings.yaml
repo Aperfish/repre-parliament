@@ -1,0 +1,19 @@
+apiVersion: v1alpha1
+kind: Setting
+metadata:
+  name: tsl-house-settings
+spec:
+  forms:
+    - group: connection
+      label: 连接
+      formSchema:
+        - $formkit: text
+          name: url
+          label: 众议院的内部地址
+          value: http://repre-parliament:8096
+          validation: required
+          help: 容器之间的地址，一般不用改。
+        - $formkit: password
+          name: secret
+          label: 连接密钥
+          help: 在众议院管理台“设置 → Halo 的 MCP”里生成。换新密钥后，这里也要换。

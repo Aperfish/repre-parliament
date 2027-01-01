@@ -1,5 +1,6 @@
 // The console: signing in, the sections and the way between them. Each section draws itself from desk.js.
 import { desk, connect, request } from './desk.js';
+import { setupChanges } from './changes.js';
 import { setupFinder } from './finder.js';
 import { setupHome } from './home.js';
 import { setupMachines } from './machines.js';
@@ -8,10 +9,10 @@ import { setupNames } from './names.js';
 import { setupNotices } from './notices.js';
 import { setupReview } from './review.js';
 import { setupSettings } from './settings.js';
-import { attempt, closeDialog, focusKey, refocus } from './ui.js';
+import { attempt, closeDialog, focusKey, refocus, toast } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
-const TITLES = { home: '总览', review: '审核', members: '成员', machines: '机器', notices: '公告', names: '改名', settings: '设置' };
+const TITLES = { home: '总览', review: '审核', members: '成员', machines: '机器', notices: '公告', names: '改名', changes: '操作记录', settings: '设置' };
 const section = (name) => document.querySelector(`[data-view="${name}"]`);
 const readRoute = () => { const [name, ...rest] = decodeURIComponent(location.hash.slice(1)).split('/'); return name in TITLES ? { name, arg: rest.join('/') } : { name: 'home', arg: '' }; };
 let route = readRoute();
@@ -29,9 +30,10 @@ const machines = setupMachines({ box: section('machines'), go });
 const notices = setupNotices({ box: section('notices') });
 const names = setupNames({ box: section('names'), editMember: members.editMember, onchange: () => { badges(); home.renewNames(); } });
 const review = setupReview({ box: section('review'), machines, members });
+const changes = setupChanges({ box: section('changes') });
 const settings = setupSettings({ box: section('settings') });
 const home = setupHome({ box: section('home'), members, machines, notices, names, review, settings, go });
-const views = { home, review, members, machines, notices, names, settings };
+const views = { home, review, members, machines, notices, names, changes, settings };
 const finder = setupFinder({ members, machines, notices, names, settings, go });
 
 /* ---- Drawing ---- */
@@ -72,17 +74,32 @@ addEventListener('hashchange', () => {
 });
 
 /* ---- Signing in ---- */
-function showGate(configured) {
+/** How one may come in is asked anew each time: the blog account may have changed meanwhile. */
+async function showGate() {
+  const session = await attempt(() => request('GET', 'session'));
+  if (!session) return;
+  const { configured, blog } = session;
   closeDialog();
   finder.close();
   $('desk').hidden = true;
   $('gate').hidden = false;
   $('login').hidden = !configured;
   $('setup').hidden = configured;
-  if (configured) $('login').password.focus();
+  const account = blog?.account;
+  const form = $('login');
+  form.dataset.account = account && !blog.helper ? account.username : '';
+  const bind = form.querySelector('.bind');
+  bind.hidden = !form.dataset.account;
+  bind.querySelector('span').textContent = account ? `绑定博客账号 ${account.displayName}，以后不用输协管密码` : '';
+  form.bind.checked = location.hash === '#blog';
+  $('by-account').hidden = !blog?.helper;
+  $('by-account').textContent = blog?.helper ? `以 ${blog.helper} 进入` : '';
+  $('by-blog').hidden = !blog;
+  $('by-blog').textContent = account ? '换博客账号（先在博客里退出）' : '用博客账号登录';
+  if (configured) (blog?.helper ? $('by-account') : form.password).focus();
 }
 connect({
-  onsignedout: () => showGate(true),
+  onsignedout: showGate,
   onstate: () => {
     if (!$('desk').hidden) { render(); return; }
     $('gate').hidden = true;
@@ -99,16 +116,25 @@ $('login').addEventListener('submit', async (e) => {
   error.hidden = true;
   button.disabled = true;
   try {
-    await request('POST', 'login', { password: form.password.value });
+    const wanted = form.bind.checked && form.dataset.account;
+    const { bound } = await request('POST', 'login', { password: form.password.value, ...(wanted && { bind: wanted }) });
     form.reset();
-    await request('GET', 'state');
+    await enter();
+    if (wanted) toast(bound ? '已绑定，下次用博客账号就能进来' : '站长不能绑定博客账号，请继续用主密码');
   } catch (problem) {
     error.textContent = problem.message;
     error.hidden = false;
     form.password.select();
   } finally { button.disabled = false; }
 });
-$('logout').addEventListener('click', () => attempt(async () => { await request('POST', 'logout'); showGate(true); }));
+/** Back from the blog the address says #blog, which is no section. */
+async function enter() {
+  if (location.hash === '#blog') history.replaceState(null, '', '/console');
+  await request('GET', 'state');
+}
+const byAccount = () => attempt(async () => { await request('POST', 'login/account'); await enter(); });
+$('by-account').addEventListener('click', byAccount);
+$('logout').addEventListener('click', () => attempt(async () => { await request('POST', 'logout'); await showGate(); }));
 $('open-finder').addEventListener('click', () => finder.open());
 
 // What visitors sent in meanwhile shows up when the editor comes back to this tab.
@@ -120,5 +146,6 @@ document.addEventListener('visibilitychange', () => {
 (async () => {
   const session = await attempt(() => request('GET', 'session'));
   if (!session) return;
-  if (session.signedIn) await attempt(() => request('GET', 'state')); else showGate(session.configured);
+  if (session.signedIn) await attempt(enter);
+  else if (location.hash === '#blog' && session.blog?.helper) { if (!await byAccount().then(() => desk.state)) await showGate(); } else await showGate();
 })();

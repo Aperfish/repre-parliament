@@ -5,11 +5,15 @@ import { createServer } from 'node:http';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAccounts } from './accounts.js';
+import { createAgent } from './agent.js';
 import { createAuth, MIN_PASSWORD } from './auth.js';
+import { openEditors } from './editors.js';
 import { createFeed } from './feed.js';
+import { createMcp } from './mcp.js';
 import { createNameTracker } from './names.js';
 import { createAvatars, lookupPlayers } from './players.js';
-import { InputError, openStore } from './store.js';
+import { InputError, fail } from './input.js';
+import { openStore } from './store.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const COOKIE = 'repre_session';
@@ -148,8 +152,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     });
   };
 
-  const saveLogo = async (req, id) => {
-    const body = await readBody(req, 512 * 1024);
+  const saveLogo = (id, body) => {
     const ext = LOGO_KINDS.find(([, test]) => test(body))?.[0];
     if (!ext) throw new InputError('徽标需要是 PNG、WebP 或 SVG 图片');
     const name = `${randomUUID()}${ext}`;
@@ -161,6 +164,10 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const found = await lookupPlayers(names, { fetch });
     return names.map((name) => found.get(name.toLowerCase()) ?? { name, uuid: null });
   };
+
+  const agent = createAgent({ store, claims: accounts.claims, requests: accounts.requests, saveLogo, fetch });
+  const editors = openEditors(store);
+  const mcp = createMcp({ agent, editors, http: { HttpError, send, sendJson, readBody } });
 
   // Every handler below runs only for a signed-in editor and answers with the whole new state.
   const consoleRoutes = {
@@ -180,7 +187,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'POST factions': async (req) => ({ id: store.addFaction(await readJson(req)) }),
     'PATCH factions/:id': async (req, url, id) => { store.updateFaction(id, await readJson(req)); },
     'DELETE factions/:id': (req, url, id) => { store.removeFaction(id); },
-    'PUT logos/:id': async (req, url, id) => { await saveLogo(req, id); },
+    'PUT logos/:id': async (req, url, id) => { saveLogo(id, await readBody(req, 512 * 1024)); },
     'DELETE logos/:id': (req, url, id) => { store.setLogo(id, null); },
     'PATCH settings': async (req) => { store.updateSettings(await readJson(req)); },
     'POST notices': async (req) => ({ id: store.addNotice(await readJson(req)) }),
@@ -195,12 +202,17 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'POST machines': async (req) => ({ id: store.addMachine(await readJson(req)) }),
     'PATCH machines/:id': async (req, url, id) => { store.updateMachine(id, await readJson(req)); },
     'DELETE machines/:id': (req, url, id) => ({ removed: store.removeMachine(id) }),
+    'POST changes/undo': async (req, url, id, me) => {
+      const { id: change } = await readJson(req);
+      store.undoChange(change, (c) => { if (c.owner_only && !me.owner) fail('这条是整份导入，只有站长能撤销'); });
+    },
     'PUT import': async (req) => { store.importAll(await readJson(req, 2 * 1024 * 1024)); },
     ...accounts.consoleRoutes,
   };
 
   // These answer without the state, so the page can ask for progress without redrawing the board.
   const nameRoutes = {
+    'GET changes': (url) => (url.searchParams.has('id') ? { change: store.getChange(url.searchParams.get('id')) } : store.listChanges({ before: url.searchParams.get('before') })),
     'GET names': () => names.status(),
     'POST names/check': () => { const now = Date.now(); names.check(); return { now, ...names.status() }; },
     'GET names/profile': (url) => names.profile(url.searchParams.get('uuid')),
@@ -212,14 +224,28 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       if (origin && new URL(origin).host !== req.headers.host) throw new HttpError(403, '来源不受信任');
     }
     if (req.method === 'GET' && path === 'session') {
-      return sendJson(res, 200, { configured: auth.isConfigured(), signedIn: Boolean(auth.who(token(req))) });
+      const account = accounts.signedIn(req);
+      return sendJson(res, 200, {
+        configured: auth.isConfigured(), signedIn: Boolean(auth.who(token(req))),
+        // Helpers may come in with their blog account once it is bound to them.
+        ...(accounts.enabled && { blog: { account, helper: account && (editors.boundTo(account.username)?.name ?? null) } }),
+      });
     }
     if (req.method === 'POST' && path === 'login') {
-      const { password } = await readJson(req, 4096);
+      const { password, bind } = await readJson(req, 4096);
+      if (bind && accounts.signedIn(req)?.username !== bind) throw new HttpError(409, '博客账号的登录有变化，请刷新页面');
       if (!auth.isConfigured()) throw new HttpError(409, '还没有设置管理密码');
       const result = await auth.login(clientIp(req), String(password ?? '').slice(0, 200));
       if (result.error === 'blocked') throw new HttpError(429, '尝试次数过多，请 10 分钟后再试');
       if (result.error) throw new HttpError(401, '密码不正确');
+      // The main password stays the only way to be the owner.
+      if (bind && result.helper) try { editors.bind(result.helper.id, bind); } catch (error) { auth.logout(result.token); throw error; }
+      return sendJson(res, 200, { ok: true, bound: Boolean(bind && result.helper) }, { 'Set-Cookie': cookie(result.token, result.maxAge) });
+    }
+    if (req.method === 'POST' && path === 'login/account') {
+      const helper = editors.boundTo(accounts.signedIn(req)?.username);
+      const result = helper && auth.admit(helper.id);
+      if (!result) throw new HttpError(403, '这个博客账号还没有绑定协管密码');
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie(result.token, result.maxAge) });
     }
     const me = auth.who(token(req));
@@ -229,7 +255,7 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
     }
     // Passwords, and replacing everything there is, are not for helpers.
-    if (!me.owner && (/^(password|import|helpers)(\/|$)/.test(path))) throw new HttpError(403, '协管密码不能做这个操作，请找站长');
+    if (!me.owner && (/^(password|import|helpers|agent)(\/|$)/.test(path))) throw new HttpError(403, '协管密码不能做这个操作，请找站长');
     if (req.method === 'POST' && path === 'password') {
       const { current, next } = await readJson(req, 4096);
       if ([...String(next ?? '')].length < MIN_PASSWORD) throw new InputError(`新密码至少需要 ${MIN_PASSWORD} 位`);
@@ -241,9 +267,33 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
 
     if (path === 'helpers' || path.startsWith('helpers/')) {
       if (req.method === 'POST' && path === 'helpers') { const { name, password } = await readJson(req, 4096); await auth.addHelper(name, String(password ?? '').slice(0, 200)); }
+      else if (req.method === 'DELETE' && path.endsWith('/account')) editors.unbind(path.slice('helpers/'.length, -'/account'.length));
       else if (req.method === 'DELETE' && path !== 'helpers') auth.removeHelper(path.slice('helpers/'.length));
       else if (req.method !== 'GET' || path !== 'helpers') throw new HttpError(404, '没有这个接口');
-      return sendJson(res, 200, { helpers: auth.listHelpers() });
+      return sendJson(res, 200, { helpers: auth.listHelpers().map((h) => ({ ...h, account: editors.accountOf(h.id) })) });
+    }
+
+    // How Halo's plugin shows that it is the one asking; see agentApi.
+    if (path === 'agent') {
+      if (req.method === 'POST') return sendJson(res, 200, { secret: agent.connect(), link: agent.link() });
+      if (req.method === 'DELETE') agent.disconnect();
+      else if (req.method !== 'GET') throw new HttpError(404, '没有这个接口');
+      return sendJson(res, 200, { link: agent.link() });
+    }
+
+    // An editor's own: the keys of their agents, and the blog account they sign in with.
+    const helperId = me.owner ? null : editors.helperOf(token(req));
+    if (path === 'keys' || path.startsWith('keys/')) {
+      let secret;
+      if (req.method === 'POST' && path === 'keys') secret = editors.addKey(helperId, await readJson(req, 4096));
+      else if (req.method === 'DELETE' && path !== 'keys') editors.removeKey(helperId, path.slice('keys/'.length));
+      else if (req.method !== 'GET' || path !== 'keys') throw new HttpError(404, '没有这个接口');
+      return sendJson(res, 200, { ...(secret && { secret }), keys: editors.listKeys(helperId) });
+    }
+    if (path === 'account' && helperId) {
+      if (req.method === 'DELETE') editors.unbind(helperId, token(req));
+      else if (req.method !== 'GET') throw new HttpError(404, '没有这个接口');
+      return sendJson(res, 200, { enabled: accounts.enabled, account: editors.accountOf(helperId) });
     }
 
     const nameRoute = nameRoutes[`${req.method} ${path}`];
@@ -252,14 +302,26 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     const [collection, id] = path.split('/');
     const handler = consoleRoutes[`${req.method} ${path}`] ?? (id && consoleRoutes[`${req.method} ${collection}/:id`]);
     if (!handler) throw new HttpError(404, '没有这个接口');
-    const extra = await handler(req, url, id);
+    const extra = await store.as({ via: 'console', by: me.name, ownerOnly: path === 'import' }, () => handler(req, url, id, me));
     return sendJson(res, 200, { ...extra, me, state: accounts.mark(store.full()), claims: accounts.forConsole(), requests: accounts.machineRequests(), updatedAt: store.updatedAt() });
+  };
+
+  /** For Halo's plugin, which reaches us over the containers' own network. The reverse proxy always says X-Real-IP. */
+  const agentApi = async (req, res, path) => {
+    if (req.headers['x-real-ip']) throw new HttpError(404, '页面不存在');
+    if (!agent.allows((req.headers.authorization ?? '').match(/^Bearer (\S+)$/)?.[1])) throw new HttpError(401, '连接密钥不正确');
+    if (req.method === 'GET' && path === 'tools') return sendJson(res, 200, agent.describe());
+    if (req.method !== 'POST' || path !== 'call') throw new HttpError(404, '没有这个接口');
+    const { tool, args, caller } = await readJson(req, 1024 * 1024);
+    return sendJson(res, 200, await agent.call(tool, args, caller ?? {}));
   };
 
   const handle = async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const path = decodeURIComponent(url.pathname);
     if (path.startsWith('/api/console/')) return consoleApi(req, res, url, path.slice('/api/console/'.length));
+    if (path === '/mcp') return mcp(req, res);
+    if (path.startsWith('/api/agent/')) return agentApi(req, res, path.slice('/api/agent/'.length));
     const accountRoute = accounts.route(path);
     if (accountRoute) return accountRoute(req, res, url);
     // Asked for with POST, so that browsers also drop the copy of GET /api/feed they may hold.

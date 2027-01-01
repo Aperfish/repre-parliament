@@ -1,0 +1,17 @@
+apiVersion: plugin.halo.run/v1alpha1
+kind: Plugin
+metadata:
+  name: tsl-house
+spec:
+  enabled: true
+  requires: ">=2.28.0"
+  pluginDependencies:
+    mcp-server?: ">=1.3.0 & <2.0.0"
+  author:
+    name: 千年科技学院 TSL 分部
+    website: https://tsl.asatorina.top
+  homepage: https://tsl.asatorina.top
+  displayName: TSL 众议院
+  description: 把众议院网站的查询、批量修改和撤销工具加进 Halo 的 MCP Server。
+  settingName: tsl-house-settings
+  configMapName: tsl-house-config

@@ -66,7 +66,12 @@ export function createAuth(store) {
       const token = randomBytes(32).toString('base64url');
       // Taken back while the password was being checked: then there is nobody to sign in.
       if (!store.addSession(sha256(token), Date.now() + SESSION_MS, found.helper?.id ?? null)) return { error: 'wrong' };
-      return { token, maxAge: SESSION_MS / 1000 };
+      return { token, maxAge: SESSION_MS / 1000, helper: found.helper };
+    },
+    /** A session for a helper who showed in another way who they are. */
+    admit(helperId) {
+      const token = randomBytes(32).toString('base64url');
+      return store.addSession(sha256(token), Date.now() + SESSION_MS, helperId) ? { token, maxAge: SESSION_MS / 1000 } : null;
     },
     /** Who is signed in: { owner, name }, or null. */
     who: (token) => (token ? store.sessionOf(sha256(token)) : null),

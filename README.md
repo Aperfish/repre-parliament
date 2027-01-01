@@ -63,10 +63,43 @@
 
 `/console`，样式按 ark-ui 的 `ark` 风格、`moderate` 档。首页是六个大板块，每块显示现状和一个最常用的操作；有待审核的申请时，“审核”变成白底，可以直接批准。
 
-- 板块写在地址里，可以收藏或发给协管：`#review` 审核、`#members` 成员、`#machines` 机器、`#notices` 公告、`#names` 改名、`#settings` 设置。筛选也在里面，例如 `#members/<派系>`、`#machines/repair`、`#machines/phomes`。
+- 板块写在地址里，可以收藏或发给协管：`#review` 审核、`#members` 成员、`#machines` 机器、`#notices` 公告、`#names` 改名、`#changes` 操作记录、`#settings` 设置。筛选也在里面，例如 `#members/<派系>`、`#machines/repair`、`#machines/phomes`。
 - 成员可以勾选（按住 Shift 连选）后一起移到别的派系，也可以拖到上方的派系名上，都能撤销。接口是 `members/move` 和 `members/arrange`。
 - `Ctrl K` 搜索成员、机器、公告，或直接执行操作。
 - 代码在 `public/console/`：`desk.js` 存数据、发请求，`ui.js` 是提示和对话框，其余一个文件管一个板块。
+
+## 操作记录和撤销
+
+管理台、agent、访客（认领和改简介）以及自动改名造成的每次改动都记在 `changes` 表，保留 180 天，在 `#changes` 查看，可以整批撤销；撤销本身也是一条记录，再撤销它就恢复了。
+
+- 代码在 `server/journal.js`。所有写入都经过 `store.change()`（不影响公开页面的用 `store.recorded()`），它比较改动前后的表，存下有变化的行，所以新加的功能只要用这两个函数就自动有记录。加了新表要在 `journal.js` 的 `TABLES` 里登记。
+- 撤销前逐项核对现在的内容，后来又被改过的就整批拒绝，不会盖掉别人的改动。席次变化不算冲突。
+- 整份导入只有站长能撤销。记录不进导出文件和 `backups/`。
+
+## 协管用博客账号登录
+
+协管第一次在登录页点“用博客账号登录”，再输入一次协管密码，账号就和这个协管绑定，以后不用输密码。代码在 `server/editors.js`，绑定记在 `helper_accounts` 表。
+
+- 博客只用来确认是谁，权限全在本站：绑定不改变对方在博客里的角色。主密码不能绑定。
+- 一个博客账号只能绑一个协管。站长在“协管密码”里可以解除，解除后从那里登录的设备全部退出。
+- 收回协管密码，绑定、登录和他的 agent 密钥一起失效。博客账号注销后被别人重新注册，绑定也不会留给新主人。
+
+## 给 agent 用（MCP）
+
+地址是 `https://tsl.asatorina.top/mcp`（`server/mcp.js`，Streamable HTTP，无会话）。站长和协管都在管理台“设置 → Agent 密钥”里给自己的 agent 建密钥，每人最多 10 把，只存哈希，每把可以选“可以写入”或“只查询和提方案”。建好后页面直接给出 Claude Code、Codex 和 JSON 配置。
+
+- 工具全部定义在 `server/agent.js`。修改分两步：`preview_changes` 试算后回滚，返回逐条对比；`apply_changes` 只写入预览过的那些行。预览 30 分钟有效，存在内存里，网站重启就作废。让用户看过再写入，靠的是工具说明和客户端的授权提示，程序无法强制。
+- agent 只能撤销自己那把密钥做的改动；不能改密码、管协管、导入数据，也不能开关“认领自动批准”。
+- 每把密钥每分钟最多 120 次请求。只实现以 `initialize` 开头的协议版本（到 2025-11-25）；2026-07-28 起的新版请求会得到普通的 400，同时支持两种的客户端会自动退回旧版。
+
+### 可选：加进博客的 MCP
+
+`deploy/halo-plugin/` 是一个小 Halo 插件，把同样的工具加进 Halo 官方的 MCP Server（`https://asatorina.top/mcp`），让站长的同一个 agent 既能管博客又能管这里。协管不需要它，不装也不影响别的。
+
+- 管理台“设置 → Halo 的 MCP”生成连接密钥，填到 Halo 后台“插件 → TSL 众议院 → 设置”；再到“工具 → MCP 服务”里给密钥勾上这些工具。
+- 插件把调用转给本站的 `/api/agent/`，那里只认连接密钥，并拒绝经过反向代理的请求（带 `X-Real-IP`）。
+- 插件每分钟来问一次有哪些工具，加工具只用更新本站，但 Halo 里已有的密钥要手动勾上。Halo 只等工具 5 秒，所以查 Mojang 的时限是 3 秒。
+- 编译（JDK 21、Gradle 9）：在该目录运行 `gradle build`。插件用反射读密钥的编号和名称，因为 MCP Server 没有公开它们；它改了内部结构时，同一主人的密钥之间就不再区分。
 
 ## 玩家改名
 
@@ -123,7 +156,7 @@ Cloudflare 会把 JS/CSS 的浏览器缓存改成 4 小时，所以页面里的�
 
 更新程序（在本目录运行，不碰线上数据）：
 
-    tar -czf - --exclude=./data --exclude=./test --exclude=./dev --exclude=./.git . | ssh tyvps "tar -xzf - -C /opt/repre-parliament && cd /opt/repre-parliament && docker compose up -d --build"
+    tar -czf - --exclude=./data --exclude=./test --exclude=./dev --exclude=./.git --exclude=./deploy . | ssh tyvps "tar -xzf - -C /opt/repre-parliament && cd /opt/repre-parliament && docker compose up -d --build"
 
 本地运行与测试：
 

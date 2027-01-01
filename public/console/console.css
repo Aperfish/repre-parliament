@@ -69,6 +69,9 @@ input[role='switch']:checked::after { background: var(--ink); transform: transla
 .gate h1 { font-size: 34px; line-height: 1.2; }
 .gate form, #setup { display: grid; gap: 16px; }
 .gate .btn { min-height: 48px; }
+.gate a.btn { display: grid; place-items: center; text-align: center; }
+.gate .bind { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
+.gate [hidden] { display: none; }
 .gate code { padding: 12px; background: var(--slate); color: var(--paper); overflow-wrap: anywhere; user-select: all; }
 
 /* ---- Strip along the top ---- */
@@ -134,12 +137,16 @@ dialog[open] { animation: come .32s var(--ease); }
 #toast .btn { border-color: var(--ink); color: var(--ink); }
 body:has(.selecting:not([hidden])) #toast { bottom: calc(var(--foot) + 92px); }
 
-@media (max-width: 1180px) {
+@media (max-width: 1420px) {
   .tabs a { width: 70px; }
   .seek kbd { display: none; }
 }
+@media (max-width: 1180px) {
+  .tabs a { width: 58px; }
+  #me { max-width: 104px; }
+}
 /* The navigation moves to the thumb. */
-@media (max-width: 960px) {
+@media (max-width: 1080px) {
   :root { --bar: 54px; --foot: calc(56px + env(safe-area-inset-bottom)); }
   .bar { grid-template-columns: auto 1fr; }
   .tabs { position: fixed; z-index: 20; inset: auto 0 0; height: var(--foot); padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--rule); background: var(--ink); }
@@ -168,3 +175,7 @@ body:has(.selecting:not([hidden])) #toast { bottom: calc(var(--foot) + 92px); }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- Agents ---- */
+.way { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+textarea.code { font: 400 14px/1.5 ui-monospace, Consolas, monospace; word-break: break-all; resize: vertical; }

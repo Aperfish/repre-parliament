@@ -153,7 +153,7 @@ const KEEP_CLOSED_MS = 90 * 24 * 60 * 60 * 1000;
 
 /** Machines sent in by visitors with a blog account. Nothing of them is public before an editor lets it through. */
 export function openRequests(store) {
-  const { db, sql, transaction, change } = store;
+  const { db, sql, transaction, change, recorded } = store;
   db.exec(`CREATE TABLE IF NOT EXISTS machine_requests (
     id TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE, data TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn')),
@@ -181,6 +181,6 @@ export function openRequests(store) {
       .map((r) => ({ id: r.id, username: r.username, displayName: r.display_name, avatar: r.avatar, at: r.created_at, machine: JSON.parse(r.data) })),
     /** `machine` is what the editor made of it in the form. */
     approve: (id, machine) => change(() => { requirePending(id); close(id, 'approved', { machineId: store.addMachine({ ...machine, id: undefined }) }); }),
-    reject: (id, reason) => transaction(() => { requirePending(id); close(id, 'rejected', { reason: text(reason, '理由', 200) }); }),
+    reject: (id, reason) => recorded(() => { requirePending(id); close(id, 'rejected', { reason: text(reason, '理由', 200) }); }),
   };
 }
