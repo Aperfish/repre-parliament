@@ -8,6 +8,7 @@ import { createAccounts } from './accounts.js';
 import { createAgent } from './agent.js';
 import { createAuth, MIN_PASSWORD } from './auth.js';
 import { openEditors } from './editors.js';
+import { registerFeatures } from './features.js';
 import { createFeed } from './feed.js';
 import { createMcp } from './mcp.js';
 import { createNameTracker } from './names.js';
@@ -165,7 +166,8 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     return names.map((name) => found.get(name.toLowerCase()) ?? { name, uuid: null });
   };
 
-  const agent = createAgent({ store, claims: accounts.claims, requests: accounts.requests, saveLogo, fetch });
+  const features = registerFeatures({ store, feed });
+  const agent = createAgent({ features, store, claims: accounts.claims, requests: accounts.requests, saveLogo, fetch });
   const editors = openEditors(store);
   const mcp = createMcp({ agent, editors, http: { HttpError, send, sendJson, readBody } });
 
@@ -184,7 +186,6 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'POST members/arrange': async (req) => { store.arrangeMembers((await readJson(req)).groups); },
     'PATCH members/:id': async (req, url, id) => { store.updateMember(id, await readJson(req)); },
     'DELETE members/:id': (req, url, id) => ({ removed: store.removeMember(id) }),
-    'POST factions': async (req) => ({ id: store.addFaction(await readJson(req)) }),
     'PATCH factions/:id': async (req, url, id) => { store.updateFaction(id, await readJson(req)); },
     'DELETE factions/:id': (req, url, id) => { store.removeFaction(id); },
     'PUT logos/:id': async (req, url, id) => { saveLogo(id, await readBody(req, 512 * 1024)); },
@@ -217,6 +218,20 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
     'POST names/check': () => { const now = Date.now(); names.check(); return { now, ...names.status() }; },
     'GET names/profile': (url) => names.profile(url.searchParams.get('uuid')),
   };
+
+  for (const [path, apply] of features.consolePost) {
+    const route = `POST ${path}`;
+    if (Object.hasOwn(consoleRoutes, route) || Object.hasOwn(nameRoutes, route)) throw new Error(`Duplicate console route: ${route}`);
+    consoleRoutes[route] = async (req) => apply(await readJson(req));
+  }
+  const publicQueries = new Map([
+    ['parliament', { read: () => ({ ...houseState(), updatedAt: store.updatedAt() }), headers: { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' } }],
+    ['machines', { read: () => store.listMachines(), headers: { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' } }],
+  ]);
+  for (const [path, query] of features.publicGet) {
+    if (publicQueries.has(path)) throw new Error(`Duplicate public route: ${path}`);
+    publicQueries.set(path, query);
+  }
 
   const consoleApi = async (req, res, url, path) => {
     if (!['GET', 'HEAD'].includes(req.method)) {
@@ -334,9 +349,8 @@ export function createApp({ dataDir, secureCookie = true, production = true, fet
         'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache', 'Content-Security-Policy': withAvatars(CONSOLE_CSP), 'X-Robots-Tag': 'noindex',
       });
     }
-    if (path === '/api/parliament') return sendJson(res, 200, { ...houseState(), updatedAt: store.updatedAt() }, { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
-    if (path === '/api/feed') return sendJson(res, 200, await feed.read(), { 'Cache-Control': 'public, max-age=120' });
-    if (path === '/api/machines') return sendJson(res, 200, store.listMachines(), { 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+    const query = path.startsWith('/api/') && publicQueries.get(path.slice('/api/'.length));
+    if (query) return sendJson(res, 200, await query.read(Object.fromEntries(url.searchParams)), query.headers);
     if (path === '/healthz') { store.updatedAt(); return send(res, 200, 'ok', { 'Content-Type': 'text/plain' }); }
 
     const icon = path.match(/^\/avatar\/([0-9a-f]{32})\.png$/);
