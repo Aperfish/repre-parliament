@@ -21,6 +21,7 @@
 - CSP 只允许本站的脚本和样式文件，所以脚本、样式和事件处理都写在文件里。
 - HTML 里引用的 js、css、svg 写成 `/路径`，服务端会换成带版本号的 `/v/<哈希>/`，CDN 靠它更新。CSS 和 JS 里用相对路径。
 - 改数据一律经过 `store.change()`（不影响公开页面的用 `store.recorded()`），它负责事务、备份和操作记录。加新表要在 `server/journal.js` 的 `TABLES` 里登记，才能记录和撤销。
+- 新功能的查询和修改写成 `server/<名称>.feature.js`，启动时自动进入 MCP，agent 就能查询、预览和写入。写之前读 README 的“让新功能自动加入 MCP”。查询要用到新数据时，在 `server/features.js` 的 `readers` 里加一个只读方法。页面和管理台界面另外写。
 - 输入在服务端用 `server/input.js` 检查，`InputError` 的文字会原样显示给用户。
 - 管理台新增接口时想清楚协管能不能用，只给站长的加进 `server/app.js` 的 `consoleApi` 那条判断。
 - 提交信息用中文写一句改了什么，只写内容，不加工具署名或 Co-Authored-By。
